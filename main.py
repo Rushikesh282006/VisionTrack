@@ -128,14 +128,16 @@ def run_video(args: argparse.Namespace) -> None:
     logger.info(f"Tripwire: {line_start} -> {line_end}")
 
     detector = YOLODetector(model_path=model_path, device=device, conf_threshold=args.conf)
+    class_names = getattr(detector, "class_names", CLASS_NAMES)
     tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
-    counter = VehicleCounter(line_start=line_start, line_end=line_end, class_names=CLASS_NAMES)
-    pipeline = VideoPipeline(detector, tracker, counter, class_names=CLASS_NAMES)
+    counter = VehicleCounter(line_start=line_start, line_end=line_end, class_names=class_names)
+    pipeline = VideoPipeline(detector, tracker, counter, class_names=class_names)
 
     metrics = pipeline.process_video(
         input_path=str(input_path),
         output_path=str(output_path),
         max_frames=args.max_frames,
+        conf_threshold=args.conf,
     )
 
     print("\n" + "=" * 55)

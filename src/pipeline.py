@@ -7,7 +7,7 @@ and Live HUD Telemetry Dashboard developed during Day 5.
 
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Callable
 import cv2
 import numpy as np
 
@@ -136,7 +136,7 @@ class VideoPipeline:
         self.detector = detector
         self.tracker = tracker
         self.counter = counter
-        self.class_names = class_names or {
+        self.class_names = class_names or getattr(detector, "class_names", None) or {
             0: "car",
             1: "truck",
             2: "bus",
@@ -149,6 +149,8 @@ class VideoPipeline:
         input_path: str,
         output_path: Optional[str] = None,
         max_frames: Optional[int] = None,
+        frame_callback: Optional[Callable[[np.ndarray, dict], None]] = None,
+        conf_threshold: Optional[float] = None,
     ) -> dict:
         """
         Runs the full pipeline on a video file and saves annotated MP4.
@@ -188,7 +190,15 @@ class VideoPipeline:
                 t_start = time.perf_counter()
 
                 # 1. DETECT
-                det_result = self.detector.predict(frame, imgsz=640, return_annotated=False)
+                if conf_threshold is not None:
+                    try:
+                        det_result = self.detector.predict(
+                            frame, imgsz=640, return_annotated=False, conf_threshold=conf_threshold
+                        )
+                    except TypeError:
+                        det_result = self.detector.predict(frame, imgsz=640, return_annotated=False)
+                else:
+                    det_result = self.detector.predict(frame, imgsz=640, return_annotated=False)
                 detections = [
                     (tuple(getattr(d, "box", getattr(d, "bbox", None))), d.class_id, d.confidence)
                     for d in det_result.detections
@@ -218,6 +228,14 @@ class VideoPipeline:
 
                 if writer:
                     writer.write(annotated)
+
+                if frame_callback:
+                    frame_callback(annotated, {
+                        "frame_idx": frame_count,
+                        "fps": fps_current,
+                        "tracks": tracks,
+                        "counts": last_counts,
+                    })
 
         finally:
             cap.release()

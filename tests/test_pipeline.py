@@ -14,7 +14,7 @@ from src.pipeline import draw_track_trail, render_pipeline_hud, VideoPipeline
 
 class DummyDetector:
     """Mock detector returning predictable detections for pipeline testing."""
-    def predict(self, frame, imgsz=640, return_annotated=False):
+    def predict(self, frame, imgsz=640, return_annotated=False, **kwargs):
         class DummyDet:
             def __init__(self, bbox, class_id, conf):
                 self.bbox = bbox

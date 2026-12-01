@@ -31,13 +31,17 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-CLASS_NAMES = {
-    0: "car",
-    1: "truck",
-    2: "bus",
-    3: "pedestrian",
-    4: "cyclist",
-}
+def get_model_class_names(detector: YOLODetector) -> dict[int, str]:
+    """Dynamically resolves class names directly from the model weights."""
+    if hasattr(detector, "class_names") and detector.class_names:
+        return detector.class_names
+    return {
+        0: "car",
+        1: "truck",
+        2: "bus",
+        3: "pedestrian",
+        4: "cyclist",
+    }
 
 
 @st.cache_resource
@@ -197,26 +201,50 @@ def render_video_studio(detector: YOLODetector, conf: float, tripwire_ratio: flo
         tmp_out_path = tempfile.mktemp(suffix=".mp4")
 
         if st.button("🚀 Run Video Pipeline", type="primary"):
-            with st.spinner("Processing video stream through Detection -> Tracking -> Counting -> HUD..."):
-                cap = cv2.VideoCapture(tmp_in_path)
-                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
-                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
-                cap.release()
+            cap = cv2.VideoCapture(tmp_in_path)
+            total_vid_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 100
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+            cap.release()
 
-                trip_y = float(h * tripwire_ratio)
-                tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
-                counter = VehicleCounter(
-                    line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=CLASS_NAMES
+            effective_frames = min(frames_limit, total_vid_frames) if frames_limit else total_vid_frames
+
+            st.subheader("🔴 Live Tracking Stream")
+            frame_placeholder = st.empty()
+            progress_bar = st.progress(0.0)
+            status_text = st.empty()
+
+            class_names = get_model_class_names(detector)
+            trip_y = float(h * tripwire_ratio)
+            tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
+            counter = VehicleCounter(
+                line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=class_names
+            )
+            pipeline = VideoPipeline(detector, tracker, counter, class_names=class_names)
+
+            def on_frame(annotated_bgr: np.ndarray, info: dict):
+                rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
+                frame_placeholder.image(rgb, channels="RGB", use_container_width=True)
+                pct = min(1.0, info["frame_idx"] / max(effective_frames, 1))
+                progress_bar.progress(pct)
+                status_text.caption(
+                    f"Processing Frame {info['frame_idx']} / {effective_frames} | "
+                    f"Active Tracks: {len(info['tracks'])} | "
+                    f"Live FPS: {info['fps']:.1f} | "
+                    f"Counts: {info['counts']['total']} (In: {info['counts']['incoming']}, Out: {info['counts']['outgoing']})"
                 )
-                pipeline = VideoPipeline(detector, tracker, counter, class_names=CLASS_NAMES)
 
-                metrics = pipeline.process_video(
-                    input_path=tmp_in_path,
-                    output_path=tmp_out_path,
-                    max_frames=frames_limit,
-                )
+            metrics = pipeline.process_video(
+                input_path=tmp_in_path,
+                output_path=tmp_out_path,
+                max_frames=frames_limit,
+                frame_callback=on_frame,
+                conf_threshold=conf,
+            )
 
-            st.success("Video processing complete!")
+            progress_bar.empty()
+            status_text.empty()
+            st.success("✅ Video processing complete!")
 
             # Telemetry KPI row
             k1, k2, k3, k4 = st.columns(4)
@@ -225,8 +253,19 @@ def render_video_studio(detector: YOLODetector, conf: float, tripwire_ratio: flo
             k3.metric("Outgoing (Up)", metrics["counts"]["outgoing"])
             k4.metric("Average FPS", f"{metrics['avg_fps']:.1f}")
 
-            # Display video
-            st.subheader("Annotated Video Stream with Live HUD")
+            # Download button for annotated video
+            if Path(tmp_out_path).exists():
+                with open(tmp_out_path, "rb") as f:
+                    st.download_button(
+                        label="📥 Download Annotated Video (.mp4)",
+                        data=f.read(),
+                        file_name="visiontrack_annotated.mp4",
+                        mime="video/mp4",
+                        use_container_width=True,
+                    )
+
+            # Display video player with graceful fallback notice
+            st.subheader("Annotated Video Playback")
             st.video(tmp_out_path)
 
 
@@ -236,51 +275,72 @@ def render_demo_studio(detector: YOLODetector, conf: float, tripwire_ratio: floa
     st.caption("Generates an interactive synthetic highway sequence with bidirectional vehicles crossing the tripwire.")
 
     if st.button("▶️ Generate & Run Live Traffic Simulation", type="primary"):
-        with st.spinner("Generating simulation & executing pipeline..."):
-            temp_dir = Path("outputs/demo")
-            temp_dir.mkdir(parents=True, exist_ok=True)
-            demo_in = temp_dir / "dashboard_demo_input.mp4"
-            demo_out = temp_dir / "dashboard_demo_output.mp4"
+        temp_dir = Path("outputs/demo")
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        demo_in = temp_dir / "dashboard_demo_input.mp4"
+        demo_out = temp_dir / "dashboard_demo_output.mp4"
 
-            # Generate 60-frame traffic sequence
-            w, h, fps = 640, 360, 20.0
-            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-            writer = cv2.VideoWriter(str(demo_in), fourcc, fps, (w, h))
+        # Generate 60-frame traffic sequence
+        w, h, fps = 640, 360, 20.0
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        writer = cv2.VideoWriter(str(demo_in), fourcc, fps, (w, h))
 
-            for frame_idx in range(60):
-                frame = np.full((h, w, 3), 42, dtype=np.uint8)
-                # Road lines
-                dash_x = (frame_idx * 5) % 40
-                for x in range(dash_x, w, 40):
-                    cv2.line(frame, (x, h // 2), (x + 20, h // 2), (255, 255, 255), 2)
+        for frame_idx in range(60):
+            frame = np.full((h, w, 3), 42, dtype=np.uint8)
+            # Road lines
+            dash_x = (frame_idx * 5) % 40
+            for x in range(dash_x, w, 40):
+                cv2.line(frame, (x, h // 2), (x + 20, h // 2), (255, 255, 255), 2)
 
-                # Vehicle 1: Downward Car (crossing tripwire)
-                v1_y = int(80 + frame_idx * 3.5)
-                cv2.rectangle(frame, (180, v1_y), (260, v1_y + 45), (0, 165, 255), -1)
-                cv2.putText(frame, "CAR", (190, v1_y + 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+            # Vehicle 1: Downward Car (crossing tripwire)
+            v1_y = int(80 + frame_idx * 3.5)
+            cv2.rectangle(frame, (180, v1_y), (260, v1_y + 45), (0, 165, 255), -1)
+            cv2.putText(frame, "CAR", (190, v1_y + 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
 
-                # Vehicle 2: Upward Truck (crossing tripwire)
-                v2_y = int(270 - frame_idx * 3.5)
-                cv2.rectangle(frame, (380, v2_y), (480, v2_y + 60), (220, 200, 0), -1)
-                cv2.putText(frame, "TRUCK", (395, v2_y + 35), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
+            # Vehicle 2: Upward Truck (crossing tripwire)
+            v2_y = int(270 - frame_idx * 3.5)
+            cv2.rectangle(frame, (380, v2_y), (480, v2_y + 60), (220, 200, 0), -1)
+            cv2.putText(frame, "TRUCK", (395, v2_y + 35), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1)
 
-                writer.write(frame)
-            writer.release()
+            writer.write(frame)
+        writer.release()
 
-            # Process with VideoPipeline
-            trip_y = float(h * tripwire_ratio)
-            tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
-            counter = VehicleCounter(
-                line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=CLASS_NAMES
+        st.subheader("🔴 Live Simulation Stream")
+        frame_placeholder = st.empty()
+        progress_bar = st.progress(0.0)
+        status_text = st.empty()
+
+        class_names = get_model_class_names(detector)
+        # Process with VideoPipeline
+        trip_y = float(h * tripwire_ratio)
+        tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
+        counter = VehicleCounter(
+            line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=class_names
+        )
+        pipeline = VideoPipeline(detector, tracker, counter, class_names=class_names)
+
+        def on_demo_frame(annotated_bgr: np.ndarray, info: dict):
+            rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
+            frame_placeholder.image(rgb, channels="RGB", use_container_width=True)
+            pct = min(1.0, info["frame_idx"] / 60)
+            progress_bar.progress(pct)
+            status_text.caption(
+                f"Simulating Frame {info['frame_idx']} / 60 | "
+                f"Active Tracks: {len(info['tracks'])} | "
+                f"Live FPS: {info['fps']:.1f} | "
+                f"Counts: {info['counts']['total']} (In: {info['counts']['incoming']}, Out: {info['counts']['outgoing']})"
             )
-            pipeline = VideoPipeline(detector, tracker, counter, class_names=CLASS_NAMES)
 
-            metrics = pipeline.process_video(
-                input_path=str(demo_in),
-                output_path=str(demo_out),
-            )
+        metrics = pipeline.process_video(
+            input_path=str(demo_in),
+            output_path=str(demo_out),
+            frame_callback=on_demo_frame,
+            conf_threshold=conf,
+        )
 
-        st.success("Simulation & tracking execution finished!")
+        progress_bar.empty()
+        status_text.empty()
+        st.success("✅ Simulation & tracking execution finished!")
 
         d1, d2, d3, d4 = st.columns(4)
         d1.metric("Total Counted", metrics["counts"]["total"])
@@ -288,7 +348,17 @@ def render_demo_studio(detector: YOLODetector, conf: float, tripwire_ratio: floa
         d3.metric("Outgoing Vehicles", metrics["counts"]["outgoing"])
         d4.metric("Pipeline FPS", f"{metrics['avg_fps']:.1f}")
 
-        st.subheader("Live Video Playback with HUD Overlay")
+        if demo_out.exists():
+            with open(demo_out, "rb") as f:
+                st.download_button(
+                    label="📥 Download Simulation Video (.mp4)",
+                    data=f.read(),
+                    file_name="visiontrack_simulation.mp4",
+                    mime="video/mp4",
+                    use_container_width=True,
+                )
+
+        st.subheader("Annotated Video Playback")
         st.video(str(demo_out))
 
 

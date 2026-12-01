@@ -190,9 +190,10 @@ async def track_video(
         cap.release()
 
         trip_y = float(h * tripwire_ratio)
+        class_names = getattr(app.state.detector, "class_names", CLASS_NAMES)
         tracker = SimpleTracker(max_cost=0.7, max_lost_frames=30)
-        counter = VehicleCounter(line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=CLASS_NAMES)
-        pipeline = VideoPipeline(app.state.detector, tracker, counter, class_names=CLASS_NAMES)
+        counter = VehicleCounter(line_start=(0.0, trip_y), line_end=(float(w), trip_y), class_names=class_names)
+        pipeline = VideoPipeline(app.state.detector, tracker, counter, class_names=class_names)
 
         metrics = pipeline.process_video(
             input_path=tmp_in_path,
