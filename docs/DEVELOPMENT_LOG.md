@@ -1,0 +1,99 @@
+# VisionTrack 2.0 — Development Log
+
+## Day 0 / Phase 0 — Repository Audit & Baseline (2026-12-01)
+
+### Completed
+- Performed full repository inspection across `src/`, `configs/`, `tests/`, `notebooks/`, `dashboard.py`, `main.py`, `Dockerfile`, `docker-compose.yml`, and `.github/workflows/ci.yml`.
+- Verified Git status (`main` at `e28e63f`, working tree clean).
+- Executed full automated test suite: `34 / 34` tests passing (`79.001s`) using `unittest discover`.
+- Measured baseline CPU inference latency on `models/yolo26n.pt` (`640x640`, `data/samples/bus.jpg`, 5 timed runs after warm-up): `mean = 859.0 ms`, `min = 466.5 ms`, `max = 1360.4 ms`, `5` detections (`{'bus': 1, 'person': 4}`).
+- Audited installed `.venv` packages (`torch 2.15.0+cpu`, `ultralytics 8.4.212`, `opencv-python 5.0.0.93`, `fastapi 0.163.2`, `streamlit 1.67.0`).
+- Audited KITTI dataset state: `data/raw/kitti/training/label_2` has `7,481` `.txt` files; `image_2/` is not stored locally; `data/processed/kitti_yolo/images/{train,val,test}` currently contains `0` images while `labels/` contains `5,984 / 748 / 749` files.
+- Confirmed user preference: **GPU training will be executed on Google Colab** (so 12.6 GB KITTI images should be downloaded/prepared directly in Colab rather than stored locally on disk).
+
+### Key Technical Debt Identified
+1. Silent model substitution (`yolo26n.pt` -> `yolov8n.pt`) in `src/detection.py` and `.github/workflows/ci.yml`, plus config mismatch between `configs/train_config.yaml` and `notebooks/kitti_traffic_training_colab.ipynb`.
+2. `prepare_dataset.py` does not copy/link split images into `data/processed/kitti_yolo/images/{train,val,test}`, falls back to `1242x375` when images are missing locally, and creates an unused `all_labels/` directory.
+3. `src/training/train.py` ignores its `device` parameter, has no early stopping or MLflow tracking, and `configs/train_config.yaml` sets `epochs: 3`.
+4. `SimpleTracker` lacks Kalman motion prediction and two-stage ByteTrack association; `scipy` is missing locally so it falls back to greedy matching.
+5. `VehicleCounter` supports only one line and assumes vertical motion (`curr_pt[1] > prev_pt[1]`).
+6. `POST /track/video` runs video inference synchronously inside an `async def` FastAPI handler without job queuing or PostgreSQL/Redis persistence.
+7. `pytest`, `scipy`, `mlflow`, `scikit-learn`, `sqlalchemy`, `alembic`, `psycopg2-binary`, `redis`, `rq`, `onnx`, and `onnxruntime` are not yet installed.
+
+### Files Created
+- `docs/DEVELOPMENT_LOG.md`
+- `docs/IMPLEMENTATION_STATUS.md`
+
+### Tests Run
+- `.\.venv\Scripts\python -m unittest discover tests -v` → `Ran 34 tests in 79.001s` (`OK`).
+
+### Blockers / Pending Decisions
+- Awaiting user approval to install Phase 1 dependencies (`pytest`, `scipy`, `mlflow`, `scikit-learn`) and begin Day 1 code edits.
+
+### Next Objectives (Phase 1 — Day 1)
+1. Install approved Phase 1 dependencies and update `requirements.txt`.
+2. Upgrade `prepare_dataset.py` and `src/dataset/` so Colab can download/extract KITTI images & labels cleanly into `images/{train,val,test}` and `labels/{train,val,test}` with true image sizes and imbalance reporting.
+3. Make model loading explicit (no silent architecture substitution) and align `configs/train_config.yaml` for Colab GPU training.
+
+---
+
+## Day 1 / Phase 1 — Dataset Pipeline Repair & Explicit Model Loading (2026-12-01)
+
+### Completed
+- **Dependencies Installed & Recorded**: Installed `pytest==9.2.0`, `scipy==1.18.1`, `mlflow==3.18.0`, `scikit-learn==1.9.1` into `.venv` and updated `requirements.txt`.
+- **Dataset Pipeline Repair & Validation Upgrade**:
+  - Updated `src/dataset/validator.py` with `ValidationReport`, `audit_yolo_directory`, and `generate_dataset_summary_markdown` (tracking true min/max box dimensions, parse/bounds/class/zero-area counts, empty file counts, and max-to-min class imbalance ratio `61.9x`).
+  - Added `acquire_kitti_images` to `src/dataset/downloader.py` for Google Colab GPU image acquisition.
+  - Rewrote `prepare_dataset.py` to use the existing `src/dataset/` pure functions (`convert_kitti_file`, `split_dataset`, `audit_yolo_directory`), copy/symlink images into `images/{train,val,test}` when present, check zero split overlap, and remove dead `all_labels/` creation.
+  - Executed `prepare_dataset.py` locally: `7,481` label files, `39,597` boxes, `100% CLEAN`, `0/7,481` images locally (Colab acquisition path ready).
+- **Explicit Model Loading & Config Alignment**:
+  - Updated `YOLODetector.__init__` in `src/detection.py` so missing local weight paths raise `FileNotFoundError` instead of silently substituting `yolov8n.pt` (with opt-in `allow_fallback=True` + explicit `fallback_model`).
+  - Updated `find_weights()` (`src/api/app.py`), `get_cached_detector()` (`dashboard.py`), and `resolve_model_path()` (`main.py`) to honor `VISIONTRACK_MODEL_PATH` and check `weights/best.pt` / `models/best.pt` before base `yolo26n.pt`.
+  - Fixed `.github/workflows/ci.yml` to download `yolo26n.pt` directly instead of copying `yolov8n.pt` over `models/yolo26n.pt`, and switched CI test command to `pytest -v`.
+  - Updated `configs/train_config.yaml` to explicit Colab settings (`epochs: 50`, `patience: 10`, `batch: 16`, `lr0: 0.002`, `close_mosaic: 10`).
+  - Added `pytest.ini` (`pythonpath = .`) and updated `.gitignore`.
+
+### Files Created / Modified
+- Created: `pytest.ini`
+- Modified: `requirements.txt`, `.gitignore`, `src/dataset/validator.py`, `src/dataset/downloader.py`, `src/dataset/__init__.py`, `prepare_dataset.py`, `outputs/dataset_summary.md`, `configs/traffic_kitti.yaml`, `configs/train_config.yaml`, `src/detection.py`, `src/api/app.py`, `dashboard.py`, `main.py`, `.github/workflows/ci.yml`, `tests/test_detection.py`, `tests/test_dataset_pipeline.py`
+
+### Tests Run
+- `.\.venv\Scripts\pytest -v` → **36 passed, 1 warning in 86.81s** (`34` original tests + `test_missing_model_raises_without_silent_fallback` + `test_audit_yolo_directory_and_prepare_dataset_with_images`).
+
+### Pending / Next Day Objectives (Phase 1 — Days 2–3)
+1. Implement `src/training/experiment_tracker.py` (MLflow experiment logging wrapper).
+2. Implement `src/evaluation/detection_metrics.py` (mAP@50, mAP@50:95, per-class AP, confusion matrix, latency benchmarking).
+3. Upgrade `src/training/train.py` (respect `device` argument, dataset image presence guard, MLflow integration) and `notebooks/kitti_traffic_training_colab.ipynb` (Colab GPU + Drive checkpoints + pretrained vs fine-tuned evaluation).
+
+---
+
+## Day 2–3 / Phase 1 — MLflow Tracking, Evaluation Engine & Colab Training Pipeline (2026-12-01)
+
+### Completed
+- **MLflow Experiment Tracker (`src/training/experiment_tracker.py`)**:
+  - Built `ExperimentTracker` using MLflow 3.18's SQLite backend (`mlflow.db` + scoped `artifacts/`), disabling `mlflow.telemetry` (`MLFLOW_DISABLE_TELEMETRY=true`) to prevent Windows sandbox `0xc0000008` crashes.
+  - Supports nested config flattening (`flatten_params`), metric key sanitization, `results.csv` epoch-by-epoch loss/metric logging, and artifact uploads (`weights`, `plots`, `training`).
+- **Detection Evaluation & Benchmarking (`src/evaluation/detection_metrics.py`)**:
+  - Built deterministic ground-truth vs prediction evaluators (`compute_ap_from_pr`, `compute_detection_confusion_matrix`, `evaluate_predictions`) computing `mAP@50`, `mAP@50:95`, `precision`, `recall`, per-class AP, and `(N+1) x (N+1)` background-aware confusion matrices.
+  - Added `evaluate_coco_baseline_on_yolo_dataset` with explicit `COCO_TO_KITTI_CLASS_MAP` so 80-class COCO pretrained baselines can be evaluated apples-to-apples against 5-class KITTI splits.
+  - Added `evaluate_yolo_checkpoint`, `parse_training_losses`, `measure_model_size_mb`, `benchmark_detector_latency` (`mean_ms`, `p95_ms`, `fps`), `compare_detection_models`, and `save_evaluation_report` (JSON + Markdown).
+- **Training Runner & Colab Notebook (`src/training/train.py`, `notebooks/kitti_traffic_training_colab.ipynb`)**:
+  - Fixed `resolve_train_device` so explicit `"cpu"`/`"0"` choices are honored, added `validate_training_dataset` fast-fail guard, integrated `ExperimentTracker`, and added optional `checkpoint_export_dir` (for Google Drive backup).
+  - Upgraded `notebooks/kitti_traffic_training_colab.ipynb` for Google Colab GPU + Drive persistence + KITTI acquisition (`--link-images --remove-archives`) + pretrained-vs-finetuned comparison export.
+
+### Files Created / Modified
+- Created: `src/training/experiment_tracker.py`, `src/evaluation/__init__.py`, `src/evaluation/detection_metrics.py`, `tests/test_evaluation.py`
+- Modified: `.gitignore`, `src/training/__init__.py`, `src/training/train.py`, `notebooks/kitti_traffic_training_colab.ipynb`, `tests/test_training_pipeline.py`
+
+### Tests Run
+- `.\.venv\Scripts\pytest -v` → **43 passed, 2 warnings in 1054.38s** (`36` prior tests + `5` evaluation/MLflow tests + `2` trainer device/validation tests).
+
+### Blockers / Pending External Execution
+- **Colab GPU Execution Needed**: Running the actual 50-epoch GPU training (`notebooks/kitti_traffic_training_colab.ipynb`) requires opening the notebook in Google Colab with a GPU runtime (T4/V100) to produce `weights/best.pt` and live evaluation artifacts (`outputs/kitti_eval_comparison.json` / `.md`).
+
+### Next Objectives (Phase 2 — Days 7–11, or Colab Run When Ready)
+1. Implement `src/tracking/kalman_filter.py` (8-state `[cx, cy, a, h, vx, vy, va, vh]` constant-velocity Kalman Filter with predict & measurement update).
+2. Implement `src/tracking/association.py` (ByteTrack-style 2-stage high-confidence + low-confidence recovery association with SciPy Hungarian matching).
+3. Upgrade `src/tracking/tracker.py` (keeping `SimpleTracker` intact as baseline) and integrate into `src/pipeline.py`.
+
+

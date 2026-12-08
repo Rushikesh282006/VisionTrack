@@ -41,23 +41,27 @@ CLASS_NAMES = {
 
 def resolve_model_path(custom_path: str = None) -> Path:
     """Finds the best available model weights."""
+    import os
     if custom_path:
         p = Path(custom_path)
         if p.exists():
             return p
+    env_model = os.getenv("VISIONTRACK_MODEL_PATH")
+    if env_model:
+        return Path(env_model)
 
     candidates = [
+        Path("weights/best.pt"),
+        Path("models/best.pt"),
         Path("models/yolo26n.pt"),
         Path("yolo26n.pt"),
-        Path("weights/best.pt"),
         Path("models/yolov8n.pt"),
     ]
     for c in candidates:
         if c.exists():
             return c
 
-    # Default to first candidate
-    return candidates[0]
+    return Path("models/yolo26n.pt")
 
 
 def run_image(args: argparse.Namespace) -> None:

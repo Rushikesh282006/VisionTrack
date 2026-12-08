@@ -2,7 +2,12 @@
 Unit tests for VisionTrack Day 2 Dataset Engineering module.
 """
 
+import tempfile
 import unittest
+from pathlib import Path
+import cv2
+import numpy as np
+import yaml
 from src.dataset import (
     kitti_bbox_to_yolo,
     parse_kitti_line,
@@ -10,7 +15,9 @@ from src.dataset import (
     split_dataset,
     yolo_to_pixel_bbox,
     validate_yolo_line,
+    audit_yolo_directory,
 )
+from prepare_dataset import prepare_dataset
 
 
 class TestDay2DatasetModule(unittest.TestCase):
@@ -76,6 +83,57 @@ class TestDay2DatasetModule(unittest.TestCase):
         # Non-positive dimension
         valid, msg = validate_yolo_line("0 0.5 0.5 -0.1 0.3")
         self.assertFalse(valid)
+
+    def test_audit_yolo_directory_and_prepare_dataset_with_images(self):
+        """Tests end-to-end prepare_dataset with synthetic KITTI images and directory audit."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            labels_dir = root / "data" / "raw" / "kitti" / "training" / "label_2"
+            images_dir = root / "data" / "raw" / "kitti" / "training" / "image_2"
+            labels_dir.mkdir(parents=True)
+            images_dir.mkdir(parents=True)
+            (root / "configs").mkdir(parents=True)
+            (root / "outputs").mkdir(parents=True)
+
+            sample_img = np.zeros((370, 1224, 3), dtype=np.uint8)
+            for i in range(10):
+                sid = f"{i:06d}"
+                cv2.imwrite(str(images_dir / f"{sid}.png"), sample_img)
+                (labels_dir / f"{sid}.txt").write_text(
+                    "Car 0.00 0 -1.5 100.0 50.0 300.0 150.0 1.5 1.6 4.0 0.0 0.0 10.0 0.0\n"
+                    "DontCare -1 -1 -10 10.0 10.0 20.0 20.0 -1 -1 -1 -1000 -1000 -1000 -10\n",
+                    encoding="utf-8",
+                )
+
+            cfg = {
+                "paths": {
+                    "raw_dir": "data/raw/kitti",
+                    "processed_dir": "data/processed/kitti_yolo",
+                    "raw_labels_dir": "data/raw/kitti/training/label_2",
+                    "raw_images_dir": "data/raw/kitti/training/image_2",
+                },
+                "class_mapping": self.class_mapping,
+                "names": {0: "car", 1: "truck", 2: "bus", 3: "pedestrian", 4: "cyclist"},
+                "split": {"train": 0.8, "val": 0.1, "test": 0.1, "random_seed": 42},
+            }
+            cfg_path = root / "configs" / "dataset.yaml"
+            cfg_path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+            report = prepare_dataset(config_path=cfg_path, project_root=root)
+            self.assertTrue(report.is_clean)
+            self.assertEqual(report.total_samples, 10)
+            self.assertEqual(report.total_boxes, 10)
+
+            processed = root / "data" / "processed" / "kitti_yolo"
+            self.assertEqual(len(list((processed / "images" / "train").glob("*.png"))), 8)
+            self.assertEqual(len(list((processed / "images" / "val").glob("*.png"))), 1)
+            self.assertEqual(len(list((processed / "images" / "test").glob("*.png"))), 1)
+
+            split_audit = audit_yolo_directory(processed / "labels" / "train")
+            self.assertTrue(split_audit.is_clean)
+            self.assertEqual(split_audit.total_boxes, 8)
+            self.assertGreater(split_audit.min_box_width, 0.0)
+            self.assertLessEqual(split_audit.max_box_width, 1.0)
 
 
 if __name__ == "__main__":

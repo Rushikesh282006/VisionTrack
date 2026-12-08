@@ -4,6 +4,7 @@ VisionTrack - REST API Application
 Production FastAPI web service for vehicle detection, tracking, and traffic analytics.
 """
 
+import os
 import time
 import tempfile
 from contextlib import asynccontextmanager
@@ -40,17 +41,22 @@ CLASS_NAMES = {
 
 
 def find_weights() -> Path:
+    env_model = os.getenv("VISIONTRACK_MODEL_PATH")
+    if env_model:
+        return Path(env_model)
+
     candidates = [
+        Path("weights/best.pt"),
+        Path("models/best.pt"),
         Path("models/yolo26n.pt"),
         Path("yolo26n.pt"),
-        Path("weights/best.pt"),
         Path("models/yolov8n.pt"),
         Path("yolov8n.pt"),
     ]
     for c in candidates:
         if c.exists():
             return c
-    return Path("yolov8n.pt")
+    return Path("yolo26n.pt")
 
 
 @asynccontextmanager

@@ -47,13 +47,19 @@ def get_model_class_names(detector: YOLODetector) -> dict[int, str]:
 @st.cache_resource
 def get_cached_detector() -> YOLODetector:
     """Loads and caches YOLO detector in memory once."""
+    import os
+    env_model = os.getenv("VISIONTRACK_MODEL_PATH")
+    if env_model:
+        return YOLODetector(model_path=Path(env_model), device=get_device())
+
     candidates = [
+        Path("weights/best.pt"),
+        Path("models/best.pt"),
         Path("models/yolo26n.pt"),
         Path("yolo26n.pt"),
-        Path("weights/best.pt"),
         Path("models/yolov8n.pt"),
     ]
-    model_path = candidates[0]
+    model_path = candidates[2]
     for c in candidates:
         if c.exists():
             model_path = c

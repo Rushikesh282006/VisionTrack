@@ -12,7 +12,12 @@ from src.dataset.converter import (
 )
 from src.dataset.split import split_dataset
 from src.dataset.visualize import yolo_to_pixel_bbox, render_yolo_boxes
-from src.dataset.validator import validate_yolo_line
+from src.dataset.validator import (
+    validate_yolo_line,
+    ValidationReport,
+    audit_yolo_directory,
+    generate_dataset_summary_markdown,
+)
 
 __all__ = [
     "kitti_bbox_to_yolo",
@@ -22,4 +27,7 @@ __all__ = [
     "yolo_to_pixel_bbox",
     "render_yolo_boxes",
     "validate_yolo_line",
+    "ValidationReport",
+    "audit_yolo_directory",
+    "generate_dataset_summary_markdown",
 ]

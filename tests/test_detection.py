@@ -48,6 +48,11 @@ class TestVisionTrackDay1(unittest.TestCase):
         self.assertIn("bus", result.count_by_class())
         self.assertIn("person", result.count_by_class())
 
+    def test_missing_model_raises_without_silent_fallback(self):
+        """Ensures missing local weights fail loudly rather than substituting another architecture."""
+        with self.assertRaises(FileNotFoundError):
+            YOLODetector(model_path="models/nonexistent_weights_xyz.pt", device="cpu")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -131,3 +131,23 @@ def acquire_kitti_labels(target_raw_dir: Path) -> Path:
 
     extract_archive(archive_path, target_raw_dir)
     return extracted_labels_dir
+
+
+def acquire_kitti_images(target_raw_dir: Path, remove_archive: bool = False) -> Path:
+    """
+    Downloads and extracts the official KITTI left-color training images (~12.6 GB).
+    Intended primarily for Google Colab GPU training runs.
+    """
+    target_raw_dir = Path(target_raw_dir).resolve()
+    archive_path = target_raw_dir / KITTI_URLS["images"]["filename"]
+    extracted_images_dir = target_raw_dir / "training" / "image_2"
+
+    if extracted_images_dir.exists() and any(extracted_images_dir.iterdir()):
+        logger.info(f"KITTI images already exist at: {extracted_images_dir}")
+        return extracted_images_dir
+
+    if not archive_path.exists():
+        download_file(KITTI_URLS["images"]["url"], archive_path)
+
+    extract_archive(archive_path, target_raw_dir, remove_archive=remove_archive)
+    return extracted_images_dir

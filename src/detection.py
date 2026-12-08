@@ -62,27 +62,44 @@ class YOLODetector:
         device: str = "cpu",
         conf_threshold: float = 0.25,
         iou_threshold: float = 0.45,
+        allow_fallback: bool = False,
+        fallback_model: Optional[str] = None,
     ) -> None:
         self.logger = setup_logger("YOLODetector")
-        self.model_path = Path(model_path).resolve()
+        requested_path = Path(model_path)
+        self.model_path = requested_path.resolve()
         self.device = device
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
+        self.requested_model = str(model_path)
 
-        if not self.model_path.exists():
-            # If weights file is not found locally (e.g. in fresh CI/CD runner or container),
-            # gracefully fetch lightweight base weights
-            try:
-                self.logger.info(f"Model file not found at {self.model_path}. Fetching base weights...")
-                self.model = YOLO("yolov8n.pt")
-                self.class_names = self.model.names
-                return
-            except Exception:
-                raise FileNotFoundError(f"Model weights not found at: {self.model_path}")
+        if self.model_path.exists():
+            self.logger.info(f"Loading YOLO model from: {self.model_path.name} on {self.device}")
+            self.model = YOLO(str(self.model_path))
+            self.class_names = self.model.names
+            return
 
-        self.logger.info(f"Loading YOLO model from: {self.model_path.name} on {self.device}")
-        self.model = YOLO(str(self.model_path))
-        self.class_names = self.model.names
+        # Allow direct bare checkpoint identifiers (e.g. "yolo26n.pt" or "yolov8n.pt")
+        # to be resolved by Ultralytics without substituting a different architecture.
+        is_bare_checkpoint = requested_path.parent == Path(".") and requested_path.suffix == ".pt"
+        if is_bare_checkpoint:
+            self.logger.info(f"Resolving explicit checkpoint '{self.requested_model}' on {self.device}...")
+            self.model = YOLO(self.requested_model)
+            self.class_names = self.model.names
+            return
+
+        if allow_fallback and fallback_model:
+            self.logger.warning(
+                f"Model file not found at {self.model_path}. Explicitly falling back to '{fallback_model}'."
+            )
+            self.model = YOLO(fallback_model)
+            self.class_names = self.model.names
+            return
+
+        raise FileNotFoundError(
+            f"Model weights not found at: {self.model_path}. "
+            "Refusing silent model substitution; pass an existing path or explicit allow_fallback=True."
+        )
 
     def predict(
         self,

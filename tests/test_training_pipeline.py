@@ -2,9 +2,16 @@
 Unit tests for VisionTrack Day 3 Training & Metrics Module.
 """
 
+import tempfile
 import unittest
 from pathlib import Path
-from src.training import compute_iou, load_train_config
+import yaml
+from src.training import (
+    compute_iou,
+    load_train_config,
+    resolve_train_device,
+    validate_training_dataset,
+)
 
 
 class TestDay3TrainingPipeline(unittest.TestCase):
@@ -61,6 +68,30 @@ class TestDay3TrainingPipeline(unittest.TestCase):
         required_keys = ["model", "data", "epochs", "batch", "imgsz", "optimizer", "lr0"]
         for key in required_keys:
             self.assertIn(key, cfg, f"Missing required configuration key: {key}")
+
+    def test_resolve_train_device_respects_explicit(self):
+        """Ensures explicit device string ('cpu', '0') is preserved rather than overridden."""
+        self.assertEqual(resolve_train_device("cpu"), "cpu")
+        self.assertEqual(resolve_train_device("0"), "0")
+
+    def test_validate_training_dataset_fails_on_empty_images(self):
+        """Fails fast when dataset image folders are empty instead of crashing late."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            (tmp / "images" / "train").mkdir(parents=True)
+            (tmp / "images" / "val").mkdir(parents=True)
+            yaml_path = tmp / "traffic.yaml"
+            yaml_path.write_text(
+                yaml.safe_dump({
+                    "path": str(tmp),
+                    "train": "images/train",
+                    "val": "images/val",
+                    "names": {0: "car"},
+                }),
+                encoding="utf-8",
+            )
+            with self.assertRaises(FileNotFoundError):
+                validate_training_dataset(yaml_path)
 
 
 if __name__ == "__main__":
