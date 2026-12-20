@@ -96,4 +96,31 @@
 2. Implement `src/tracking/association.py` (ByteTrack-style 2-stage high-confidence + low-confidence recovery association with SciPy Hungarian matching).
 3. Upgrade `src/tracking/tracker.py` (keeping `SimpleTracker` intact as baseline) and integrate into `src/pipeline.py`.
 
+---
+
+## Phase 2 (Days 7–11) — Kalman Filter, ByteTrack Association & MOT Evaluation (2026-12-20)
+
+### Completed
+- **8-State Bounding-Box Kalman Filter (`src/tracking/kalman_filter.py`)**:
+  - Implemented `bbox_to_z`, `z_to_bbox`, and `KalmanFilter` (`initiate`, `predict`, `project`, `update`) over `[cx, cy, a, h, vx, vy, va, vh]` with box-height-scaled `Q` and `R` noise matrices.
+- **ByteTrack Two-Stage Association (`src/tracking/association.py`)**:
+  - Implemented `split_detections_by_confidence` and `two_stage_associate` (Stage 1 high-confidence Hungarian matching, Stage 2 stricter low-confidence track recovery with noise rejection).
+- **Tracker & Pipeline Integration (`src/tracking/tracker.py`, `src/tracking/__init__.py`, `src/pipeline.py`)**:
+  - Implemented `KalmanTrack` and `ByteTrackTracker` while preserving `SimpleTracker` intact as baseline.
+  - Updated `VideoPipeline` to default to `ByteTrackTracker` and pass `low_conf_thresh` down to `YOLODetector` when using ByteTrack so low-confidence boxes reach Stage 2 recovery.
+- **Identity-Annotated Tracking Evaluation & Behavioral Tests (`src/evaluation/tracking_metrics.py`, `tests/test_kalman_tracker.py`)**:
+  - Implemented CLEAR MOT evaluator (`evaluate_tracking_sequence`, `TrackingEvalReport`) computing `TP`, `FP`, `FN`, `id_switches`, and `MOTA` strictly from identity-annotated ground-truth sequences.
+  - Added 6 behavioral tests covering Kalman velocity convergence, crossing vehicles without ID swap, occlusion + low-confidence recovery + noise rejection, track expiration, pipeline `conf_threshold=None` pass-through, and `ByteTrackTracker` vs `SimpleTracker` MOTA comparison.
+
+### Files Created / Modified
+- Created: `src/tracking/kalman_filter.py`, `src/tracking/association.py`, `src/evaluation/tracking_metrics.py`, `tests/test_kalman_tracker.py`
+- Modified: `src/tracking/tracker.py`, `src/tracking/__init__.py`, `src/pipeline.py`, `src/evaluation/__init__.py`, `README.md`, `docs/DEVELOPMENT_LOG.md`, `docs/IMPLEMENTATION_STATUS.md`
+
+### Tests Run
+- `.\.venv\Scripts\pytest -v` → **49 passed, 2 warnings in 62.86s**.
+
+### Next Objectives
+- Either **Phase 3 (Days 12–15)**: Multi-line counting (`configs/counting_config.yaml`, `counter.py`), traffic density heatmaps (`src/analytics/density.py`), time-window stats & events (`traffic_stats.py`, `event_processor.py`), OR jump to **Phase 4 (Days 16–22)**: PostgreSQL + Redis/RQ + FastAPI async job pipeline (user previously expressed interest in prioritizing Phase 4 after Phase 2).
+
+
 

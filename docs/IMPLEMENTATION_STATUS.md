@@ -19,11 +19,11 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [ ] `BLOCKED` *(Requires user's Google Colab GPU session)*: Run Colab GPU training & benchmark pretrained vs fine-tuned model
 
 ## Phase 2 — Advanced Tracking (Days 7–11)
-- [ ] `NOT_STARTED`: Implement `src/tracking/kalman_filter.py` (predict + update)
-- [ ] `NOT_STARTED`: Implement `src/tracking/association.py` (ByteTrack-style 2-stage high/low-conf + Hungarian)
-- [ ] `NOT_STARTED`: Upgrade `src/tracking/tracker.py` (preserve `SimpleTracker` baseline)
-- [ ] `NOT_STARTED`: Integrate advanced tracker into `src/pipeline.py`
-- [ ] `NOT_STARTED`: Add crossing, occlusion, missed/low-conf detection tests & identity-annotated tracking evaluation
+- [x] **VERIFIED**: Implement `src/tracking/kalman_filter.py` (predict + update)
+- [x] **VERIFIED**: Implement `src/tracking/association.py` (ByteTrack-style 2-stage high/low-conf + Hungarian)
+- [x] **VERIFIED**: Upgrade `src/tracking/tracker.py` (preserve `SimpleTracker` baseline)
+- [x] **VERIFIED**: Integrate advanced tracker into `src/pipeline.py`
+- [x] **VERIFIED**: Add crossing, occlusion, missed/low-conf detection tests & identity-annotated tracking evaluation
 
 ## Phase 3 — Traffic Analytics (Days 12–15)
 - [ ] `NOT_STARTED`: Create `configs/counting_config.yaml` & upgrade `src/tracking/counter.py` (multi-line, directional, backward-compatible)
@@ -32,7 +32,7 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [ ] `NOT_STARTED`: Implement `src/analytics/event_processor.py` (structured analytics events)
 
 ## Phase 4 — Backend & Asynchronous Processing (Days 16–22)
-- [ ] `NOT_STARTED`: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)
+- [ ] `IN_PROGRESS`: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)
 - [ ] `NOT_STARTED`: Alembic migrations setup
 - [ ] `NOT_STARTED`: Redis queue, job manager & independent video worker (`src/workers/`)
 - [ ] `NOT_STARTED`: FastAPI routes (`POST /jobs/video`, `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results`, `DELETE /jobs/{job_id}`, `GET /analytics/summary`, `GET /analytics/trends`, `WS /ws/jobs/{job_id}`)

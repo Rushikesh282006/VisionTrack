@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 mlruns/
 mlflow.db
+*.db
 *.pyc
 .ipynb_checkpoints/
 runs/

@@ -22,6 +22,11 @@ from src.evaluation.detection_metrics import (
     save_evaluation_report,
 )
 
+from src.evaluation.tracking_metrics import (
+    TrackingEvalReport,
+    evaluate_tracking_sequence,
+)
+
 __all__ = [
     "COCO_TO_KITTI_CLASS_MAP",
     "KITTI_CLASS_NAMES",
@@ -37,4 +42,6 @@ __all__ = [
     "measure_model_size_mb",
     "parse_training_losses",
     "save_evaluation_report",
+    "TrackingEvalReport",
+    "evaluate_tracking_sequence",
 ]

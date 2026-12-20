@@ -7,11 +7,11 @@ and Live HUD Telemetry Dashboard developed during Day 5.
 
 import time
 from pathlib import Path
-from typing import Optional, Callable
+from typing import Optional, Callable, Union
 import cv2
 import numpy as np
 
-from src.tracking.tracker import Track, SimpleTracker
+from src.tracking.tracker import Track, SimpleTracker, ByteTrackTracker
 from src.tracking.counter import VehicleCounter, Point
 
 
@@ -129,12 +129,13 @@ class VideoPipeline:
     def __init__(
         self,
         detector,
-        tracker: SimpleTracker,
-        counter: VehicleCounter,
+        tracker: Optional[Union[SimpleTracker, ByteTrackTracker]] = None,
+        counter: Optional[VehicleCounter] = None,
         class_names: Optional[dict[int, str]] = None,
     ):
         self.detector = detector
-        self.tracker = tracker
+        # TODO (Task 5A): If `tracker is None`, default to ByteTrackTracker()!
+        self.tracker = tracker if tracker is not None else ByteTrackTracker()
         self.counter = counter
         self.class_names = class_names or getattr(detector, "class_names", None) or {
             0: "car",
@@ -190,10 +191,22 @@ class VideoPipeline:
                 t_start = time.perf_counter()
 
                 # 1. DETECT
-                if conf_threshold is not None:
+                # TODO (Task 5B): When `self.tracker` is a ByteTrackTracker (has `low_conf_thresh`),
+                # YOLO must return weak detections down to `self.tracker.low_conf_thresh` so Stage 2
+                # can recover occluded vehicles! And if `conf_threshold` was passed by the user,
+                # update `self.tracker.high_conf_thresh = conf_threshold` (when >= low_conf_thresh).
+                # For SimpleTracker, keep `det_conf = conf_threshold`.
+                if isinstance(self.tracker, ByteTrackTracker):
+                    if conf_threshold is not None:
+                        self.tracker.high_conf_thresh = max(self.tracker.low_conf_thresh, conf_threshold)
+                    det_conf = self.tracker.low_conf_thresh
+                else:
+                    det_conf = conf_threshold
+                
+                if det_conf is not None:
                     try:
                         det_result = self.detector.predict(
-                            frame, imgsz=640, return_annotated=False, conf_threshold=conf_threshold
+                            frame, imgsz=640, return_annotated=False, conf_threshold=det_conf
                         )
                     except TypeError:
                         det_result = self.detector.predict(frame, imgsz=640, return_annotated=False)
