@@ -32,9 +32,9 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [ ] `NOT_STARTED`: Implement `src/analytics/event_processor.py` (structured analytics events)
 
 ## Phase 4 — Backend & Asynchronous Processing (Days 16–22)
-- [ ] `IN_PROGRESS`: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)
-- [ ] `NOT_STARTED`: Alembic migrations setup
-- [ ] `NOT_STARTED`: Redis queue, job manager & independent video worker (`src/workers/`)
+- [x] **VERIFIED**: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)
+- [x] **VERIFIED**: Alembic migrations setup
+- [ ] `IN_PROGRESS`: Redis queue, job manager & independent video worker (`src/workers/`)
 - [ ] `NOT_STARTED`: FastAPI routes (`POST /jobs/video`, `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results`, `DELETE /jobs/{job_id}`, `GET /analytics/summary`, `GET /analytics/trends`, `WS /ws/jobs/{job_id}`)
 - [ ] `NOT_STARTED`: Preserve all v1 endpoints (`/`, `/health`, `/detect/image`, `/track/video`) & integration tests
 

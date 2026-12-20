@@ -12,5 +12,6 @@ data/raw/
 data/processed/
 models/*.pt
 outputs/test_temp/
+outputs/jobs/
 outputs/demo/dashboard_demo_*.mp4
 .vscode/
