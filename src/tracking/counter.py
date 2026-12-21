@@ -56,12 +56,6 @@ def classify_crossing_direction(
     Notice: for a horizontal left-to-right line (dx > 0, dy = 0),
     cross = dx * vy - 0 > 0 when vy > 0 (moving down = "incoming").
     """
-    # TODO (Task 10A): Implement general 2D cross-product direction classification.
-    # 1. Compute line vector: dx = line_end[0] - line_start[0], dy = line_end[1] - line_start[1]
-    # 2. Compute motion vector: vx = curr_pt[0] - prev_pt[0], vy = curr_pt[1] - prev_pt[1]
-    # 3. Compute 2D cross product: cross = dx * vy - dy * vx
-    # 4. If `invert_direction` is True, flip `cross = -cross`.
-    # 5. Return `"incoming"` if `cross >= 0` else `"outgoing"`.
     dx = line_end[0] - line_start[0]
     dy = line_end[1] - line_start[1]
     vx = curr_pt[0] - prev_pt[0]
@@ -230,26 +224,6 @@ class MultiLineCounter:
         """
         new_events: list[dict[str, Any]] = []
 
-        # TODO (Task 10B): Implement multi-line directional counting with per-line deduplication.
-        # For each `line` in `self.lines`:
-        #   For each `track` in `tracks`:
-        #     1. Skip if `track.track_id in self.counted_ids[line.name]`
-        #        or `track.state != "Tracked"` or `len(track.history) < 2`.
-        #     2. Take `prev_pt = track.history[-2]` and `curr_pt = track.history[-1]`.
-        #     3. Check `do_segments_intersect(prev_pt, curr_pt, line.line_start, line.line_end)`.
-        #     4. When True:
-        #        - Add `track.track_id` to `self.counted_ids[line.name]`.
-        #        - Compute `direction = classify_crossing_direction(prev_pt, curr_pt, line.line_start, line.line_end, line.invert_direction)`.
-        #        - Resolve `class_name = self.class_names.get(track.class_id, "car")`.
-        #        - Increment `self.line_counts[line.name][direction][class_name]` (init to 1 if missing).
-        #        - Append a crossing event dict to `new_events`:
-        #          {"line_name": line.name, "track_id": track.track_id, "class_id": track.class_id,
-        #           "class_name": class_name, "direction": direction, "position": curr_pt}
-        #
-        # After updating all lines, aggregate:
-        # - `by_line`: `{line.name: {"incoming": sum_in, "outgoing": sum_out, "total": sum_in + sum_out, "details": counts}}`
-        # - Aggregate `total_in`, `total_out`, `total`, and `aggregated_details = {"incoming": {...}, "outgoing": {...}}` across all lines.
-        # Return {"incoming": total_in, "outgoing": total_out, "total": total, "details": aggregated_details, "by_line": by_line, "new_events": new_events}.
         for line in self.lines:
             for track in tracks:
                 if (

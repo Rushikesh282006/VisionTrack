@@ -71,42 +71,6 @@ def process_video_job(
     with SessionFactory() as db:
         repo = JobRepository(db)
 
-        # TODO (Task 8A): Implement the worker lifecycle around `VideoPipeline`:
-        # 1. Fetch `job = repo.get_job(job_id)`. If `job is None`: raise ValueError(f"Job not found: {job_id}").
-        # 2. If `job.status == JobStatus.CANCELLED.value` or `is_job_cancelled(r_conn, job_id)`:
-        #       repo.update_status(job_id, JobStatus.CANCELLED.value)
-        #       publish_job_progress(r_conn, job_id, {"status": "cancelled", "progress": job.progress})
-        #       return {"status": "cancelled"}
-        #
-        # 3. Transition status to `JobStatus.PROCESSING.value` (progress=0.0) & publish progress event.
-        # 4. Inside `try:`:
-        #    a) Inspect video width, height, and total frame count via cv2.VideoCapture(job.input_path).
-        #       (Raise FileNotFoundError/ValueError if cap cannot open.)
-        #       Compute `effective_frames = min(job.max_frames, total_frames)` if `job.max_frames` else `total_frames`.
-        #    b) Get `active_detector = detector or get_worker_detector()`.
-        #       Build `class_names = getattr(active_detector, "class_names", None)`,
-        #       `tracker = ByteTrackTracker(high_conf_thresh=job.conf_threshold)`,
-        #       `trip_y = float(h * job.tripwire_ratio)`,
-        #       `counter = VehicleCounter((0.0, trip_y), (float(w), trip_y), class_names=class_names)`,
-        #       `pipeline = VideoPipeline(active_detector, tracker, counter, class_names=class_names)`.
-        #    c) Define `output_file = Path("outputs/jobs/results") / f"{job_id}_annotated.mp4"`.
-        #    d) Define `on_frame(annotated_bgr, info)`:
-        #         - Check `if is_job_cancelled(r_conn, job_id): raise JobCancelledError("Cancelled by user")`
-        #         - Compute `pct = min(0.99, info["frame_idx"] / max(effective_frames, 1))`
-        #         - Call `publish_job_progress(r_conn, job_id, {"status": "processing", "progress": round(pct, 3), "frame_idx": info["frame_idx"], "fps": round(info["fps"], 2), "counts": info["counts"]})`
-        #         - Periodically (e.g. every 5 frames or frame 1), call `repo.update_status(job_id, JobStatus.PROCESSING.value, progress=pct)`.
-        #    e) Run `metrics = pipeline.process_video(job.input_path, output_path=str(output_file), max_frames=job.max_frames, frame_callback=on_frame, conf_threshold=job.conf_threshold)`.
-        #    f) Persist results via `repo.save_results(...)` (passing incoming, outgoing, total, details/class_counts, output_path=str(output_file)) and publish `"completed"` progress=1.0!
-        #    g) Return `metrics`.
-        #
-        # 5. `except JobCancelledError:`
-        #       repo.update_status(job_id, JobStatus.CANCELLED.value)
-        #       publish_job_progress(r_conn, job_id, {"status": "cancelled"})
-        #       return {"status": "cancelled"}
-        # 6. `except Exception as exc:`
-        #       repo.update_status(job_id, JobStatus.FAILED.value, error_message=str(exc))
-        #       publish_job_progress(r_conn, job_id, {"status": "failed", "error": str(exc)})
-        #       raise
         job = repo.get_job(job_id)
         if job is None:
             raise ValueError(f"Job not found: {job_id}")

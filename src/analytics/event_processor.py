@@ -51,23 +51,6 @@ class EventProcessor:
         """
         emitted: list[TrafficEvent] = []
 
-        # TODO (Task 12): Emit structured `line_crossing` & rising-edge `congestion_alert` events.
-        # 1. Compute `timestamp_sec = round(max(frame_idx - 1, 0) / self.fps, 3)`.
-        # 2. For each `ce` in `crossing_events`:
-        #    Create `TrafficEvent(event_type="line_crossing", timestamp_sec=timestamp_sec,
-        #                         frame_idx=frame_idx, details=dict(ce))`
-        #    and append it to both `emitted` and `self.events`.
-        # 3. Compute `active_count = sum(1 for t in tracks if t.state == "Tracked")`.
-        # 4. Rising-edge congestion alert (avoids duplicate alert spam on consecutive frames):
-        #    - If `active_count >= self.congestion_track_threshold` and not `self._congestion_active`:
-        #        set `self._congestion_active = True`, create `TrafficEvent(
-        #            event_type="congestion_alert", timestamp_sec=timestamp_sec,
-        #            frame_idx=frame_idx,
-        #            details={"active_tracks": active_count, "threshold": self.congestion_track_threshold}
-        #        )`, and append to `emitted` and `self.events`.
-        #    - Else if `active_count < self.congestion_track_threshold`:
-        #        set `self._congestion_active = False`.
-        # 5. Return `[ev.to_dict() for ev in emitted]`.
         timestamp_sec = round(max(frame_idx - 1, 0) / self.fps, 3)
         for ce in crossing_events:
             event = TrafficEvent(

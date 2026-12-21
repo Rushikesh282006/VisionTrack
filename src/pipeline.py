@@ -158,7 +158,6 @@ class VideoPipeline:
         event_processor: Optional[EventProcessor] = None,
     ):
         self.detector = detector
-        # TODO (Task 5A): If `tracker is None`, default to ByteTrackTracker()!
         self.tracker = tracker if tracker is not None else ByteTrackTracker()
         self.counter = counter
         self.density_heatmap = density_heatmap
@@ -218,11 +217,7 @@ class VideoPipeline:
                 t_start = time.perf_counter()
 
                 # 1. DETECT
-                # TODO (Task 5B): When `self.tracker` is a ByteTrackTracker (has `low_conf_thresh`),
-                # YOLO must return weak detections down to `self.tracker.low_conf_thresh` so Stage 2
-                # can recover occluded vehicles! And if `conf_threshold` was passed by the user,
-                # update `self.tracker.high_conf_thresh = conf_threshold` (when >= low_conf_thresh).
-                # For SimpleTracker, keep `det_conf = conf_threshold`.
+                # ByteTrack needs weak detections down to low_conf_thresh for Stage 2 recovery.
                 if isinstance(self.tracker, ByteTrackTracker):
                     if conf_threshold is not None:
                         self.tracker.high_conf_thresh = max(self.tracker.low_conf_thresh, conf_threshold)

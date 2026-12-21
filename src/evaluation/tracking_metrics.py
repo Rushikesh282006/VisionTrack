@@ -51,27 +51,6 @@ def evaluate_tracking_sequence(
     if total_gt == 0:
         raise ValueError("Cannot evaluate tracking metrics without identity-annotated GT objects.")
 
-    # TODO (Task 6A): Implement CLEAR MOT frame-by-frame matching:
-    # 1. Maintain `last_pred_for_gt: dict[int, int] = {}` and counters:
-    #    tp = 0, fp = 0, fn = 0, id_switches = 0
-    # 2. For each (gts, preds) in zip(gt_frames, pred_frames):
-    #    - If gts is empty: fp += len(preds); continue
-    #    - If preds is empty: fn += len(gts); continue
-    #    - Build (len(gts), len(preds)) IoU cost matrix: cost[i, j] = 1.0 - compute_iou(gts[i][1], preds[j][1])
-    #    - Run row_ind, col_ind = linear_sum_assignment(cost)
-    #    - Keep valid matches where (1.0 - cost[r, c]) >= iou_threshold
-    #    - matched_count = len(valid_matches)
-    #    - tp += matched_count
-    #    - fn += len(gts) - matched_count
-    #    - fp += len(preds) - matched_count
-    #    - For each valid (r, c):
-    #         gt_id = gts[r][0]
-    #         pred_id = preds[c][0]
-    #         if gt_id in last_pred_for_gt and last_pred_for_gt[gt_id] != pred_id:
-    #             id_switches += 1
-    #         last_pred_for_gt[gt_id] = pred_id
-    # 3. Compute mota = 1.0 - (fn + fp + id_switches) / total_gt
-    # 4. Return TrackingEvalReport(...)
     last_pred_for_gt: dict[int, int] = {}
     tp = 0
     fp = 0

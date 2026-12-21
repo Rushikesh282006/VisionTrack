@@ -43,17 +43,6 @@ class DensityHeatmap:
         """
         Updates the spatial density accumulator from active ("Tracked") tracks.
         """
-        # TODO (Task 11A - Part 1): Accumulate vehicle presence into `self.heatmap`.
-        # 1. If `self.decay < 1.0`, decay existing map: `self.heatmap *= self.decay`.
-        # 2. Filter active tracks: `active = [t for t in tracks if t.state == "Tracked"]`.
-        # 3. Increment `self.frames_recorded += 1` and append `len(active)` to `self.active_track_history`.
-        # 4. For each track `t` in `active`:
-        #    - Unpack `x1, y1, x2, y2 = t.bbox` and clamp ints to valid frame bounds:
-        #      `x1_i = max(0, min(self.frame_width - 1, int(round(x1))))`
-        #      `y1_i = max(0, min(self.frame_height - 1, int(round(y1))))`
-        #      `x2_i = max(0, min(self.frame_width, int(round(x2))))`
-        #      `y2_i = max(0, min(self.frame_height, int(round(y2))))`
-        #    - If `x2_i > x1_i and y2_i > y1_i`: add `1.0` to `self.heatmap[y1_i:y2_i, x1_i:x2_i]`.
         if self.decay < 1.0:
             self.heatmap *= self.decay
         active = [t for t in tracks if t.state == "Tracked"]
@@ -81,16 +70,6 @@ class DensityHeatmap:
         Blends a Gaussian-smoothed COLORMAP_JET heatmap over `frame_bgr`, leaving
         zero-density pixels untouched so unvisited background remains clear.
         """
-        # TODO (Task 11A - Part 2): Render smooth heatmap overlay onto `frame_bgr`.
-        # 1. Copy `canvas = frame_bgr.copy()`. If `float(self.heatmap.max()) <= 0.0`, return `canvas`.
-        # 2. Smooth `blurred = cv2.GaussianBlur(self.heatmap, (0, 0), sigmaX=15, sigmaY=15)`
-        #    (normalize to 0..255 uint8: `(blurred / max(float(blurred.max()), 1e-6) * 255.0).astype(np.uint8)`).
-        # 3. Apply colormap: `colored = cv2.applyColorMap(norm_u8, cv2.COLORMAP_JET)`.
-        # 4. Build foreground mask `mask = norm_u8 > 5` so near-zero background is not tinted blue.
-        # 5. Blend only masked pixels:
-        #    `blended = cv2.addWeighted(canvas, 1.0 - alpha, colored, alpha, 0)`
-        #    `canvas[mask] = blended[mask]`
-        # 6. Return `canvas`.
         canvas = frame_bgr.copy()
         if float(self.heatmap.max()) <= 0.0:
             return canvas

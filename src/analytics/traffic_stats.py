@@ -58,19 +58,6 @@ class TrafficStatsAggregator:
             tracks: Current frame tracks.
             crossing_events: `new_events` emitted by `MultiLineCounter.update(...)`.
         """
-        # TODO (Task 11B): Bucket frame telemetry into fixed time windows.
-        # 1. Compute timestamp in seconds (use 0-based `max(frame_idx - 1, 0) / self.fps`)
-        #    and `bucket_idx = int(timestamp_sec // self.window_seconds)`.
-        # 2. Fetch `bucket = self._get_or_create_bucket(bucket_idx)`.
-        # 3. Count active tracked vehicles: `active_count = sum(1 for t in tracks if t.state == "Tracked")`
-        #    and append `active_count` to `bucket["_active_samples"]`.
-        # 4. For each `event` in `crossing_events`:
-        #    - `direction = event.get("direction", "incoming")` ("incoming" or "outgoing")
-        #    - `class_name = event.get("class_name", "car")`
-        #    - `line_name = event.get("line_name", "default")`
-        #    - Increment `bucket[direction]`, `bucket["total"]`, and `self.total_crossings`.
-        #    - Increment `bucket["by_class"][class_name]` and `self.class_totals[class_name]`.
-        #    - Increment `bucket["by_line"][line_name]` (init to 0 if missing).
         bucket_idx = int(max(frame_idx - 1, 0) / self.fps // self.window_seconds)
         bucket = self._get_or_create_bucket(bucket_idx)
         active_count = sum(1 for t in tracks if t.state == "Tracked")

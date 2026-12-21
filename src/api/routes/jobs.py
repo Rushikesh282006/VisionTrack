@@ -58,10 +58,6 @@ async def submit_video_job(
     manager: JobManager = Depends(get_job_manager),
 ):
     """Submits a video for asynchronous background processing via Redis/RQ."""
-    # TODO (Task 9A):
-    # 1. Read `content = await file.read()`. If empty (`not content`): raise HTTPException(400, "Uploaded file is empty.").
-    # 2. Call `manager.submit_video_job(...)` inside `try ... except ValueError as exc:` -> raise HTTPException(400, str(exc)).
-    # 3. Return `_to_status_response(job)`.
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
@@ -85,9 +81,6 @@ def get_job_status(
     manager: JobManager = Depends(get_job_manager),
 ):
     """Retrieves current status and progress for a video job."""
-    # TODO (Task 9B - Part 1):
-    # Fetch `job = manager.get_job(job_id)`. If None -> raise HTTPException(404, detail=...).
-    # Return `_to_status_response(job)`.
     job = manager.get_job(job_id)
     if job is None:
         raise HTTPException(404, detail="Job not found")
@@ -100,11 +93,6 @@ def get_job_results(
     manager: JobManager = Depends(get_job_manager),
 ):
     """Returns final tracking and directional counting analytics for a completed job."""
-    # TODO (Task 9B - Part 2):
-    # 1. Fetch `job = manager.get_job(job_id)`. If None -> raise HTTPException(404, detail=...).
-    # 2. If `job.status != JobStatus.COMPLETED.value`:
-    #       raise HTTPException(status_code=409, detail=f"Job is not completed (current status: {job.status})")
-    # 3. Return `JobResultResponse(...)` populated from `job`.
     job = manager.get_job(job_id)
     if job is None:
         raise HTTPException(404, detail="Job not found")
@@ -131,9 +119,6 @@ def cancel_video_job(
     manager: JobManager = Depends(get_job_manager),
 ):
     """Cancels a queued or currently running video processing job."""
-    # TODO (Task 9B - Part 3):
-    # Call `job = manager.cancel_job(job_id)`. If None -> raise HTTPException(404, detail=...).
-    # Return `_to_status_response(job)`.
     job = manager.cancel_job(job_id)
     if job is None:
         raise HTTPException(404, detail="Job not found")

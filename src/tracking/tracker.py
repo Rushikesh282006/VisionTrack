@@ -243,10 +243,6 @@ class KalmanTrack(Track):
 
     def predict_step(self) -> tuple[float, float, float, float]:
         """Advances Kalman state by one frame and updates predicted `self.bbox`."""
-        # TODO (Task 4A):
-        # 1. Run self.mean, self.covariance = self.kf.predict(self.mean, self.covariance)
-        # 2. Convert state to pixel bbox: self.bbox = z_to_bbox(self.mean)
-        # 3. Return self.bbox
         self.mean, self.covariance=self.kf.predict(self.mean, self.covariance)
         self.bbox = z_to_bbox(self.mean)
         return self.bbox
@@ -259,12 +255,6 @@ class KalmanTrack(Track):
         class_id: Optional[int] = None,
     ) -> None:
         """Runs Kalman measurement update and refreshes Track lifecycle & history."""
-        # TODO (Task 4B):
-        # 1. Convert bbox to z = bbox_to_z(bbox)
-        # 2. Run self.mean, self.covariance = self.kf.update(self.mean, self.covariance, z)
-        # 3. Compute smoothed_bbox = z_to_bbox(self.mean)
-        # 4. If class_id is not None: self.class_id = class_id
-        # 5. Call super().update(smoothed_bbox, confidence)
         z = bbox_to_z(bbox)
         self.mean, self.covariance = self.kf.update(self.mean, self.covariance, z)
         smoothed_bbox = z_to_bbox(self.mean)
@@ -309,28 +299,6 @@ class ByteTrackTracker:
         """
         from src.tracking.association import two_stage_associate
 
-        # TODO (Task 4C):
-        # 1. Increment self.frame_count += 1
-        # 2. Collect active_tracks = [t for t in self.tracks if t.state != "Removed"]
-        # 3. Predict every active track forward:
-        #       for t in active_tracks:
-        #           t.predict_step()
-        # 4. Run two_stage_associate(
-        #       track_boxes=[t.bbox for t in active_tracks],
-        #       detections=detections,
-        #       high_conf_thresh=self.high_conf_thresh,
-        #       low_conf_thresh=self.low_conf_thresh,
-        #       max_cost_high=self.max_cost_high,
-        #       max_cost_low=self.max_cost_low,
-        #    )
-        # 5. For (track_idx, (bbox, class_id, conf)) in result.matched_high + result.matched_low:
-        #       active_tracks[track_idx].update_with_detection(bbox, conf, class_id=class_id)
-        # 6. For track_idx in result.unmatched_track_indices:
-        #       active_tracks[track_idx].mark_missed(self.max_lost_frames)
-        # 7. For (bbox, class_id, conf) in result.unmatched_high_detections:
-        #       create KalmanTrack(self.next_id, bbox, class_id, conf, self.kf), append, self.next_id += 1
-        # 8. Prune removed tracks: self.tracks = [t for t in self.tracks if t.state != "Removed"]
-        # 9. Return [t for t in self.tracks if t.state == "Tracked"]
         self.frame_count += 1
         active_tracks = [t for t in self.tracks if t.state != "Removed"]
         for t in active_tracks:

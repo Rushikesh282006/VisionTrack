@@ -17,9 +17,6 @@ router = APIRouter(prefix="/analytics", tags=["Traffic Analytics"])
 @router.get("/summary", response_model=AnalyticsSummaryResponse)
 def analytics_summary(db: Session = Depends(get_db)):
     """Returns global job totals, vehicle counts, and average processing FPS."""
-    # TODO (Task 9C - Part 1):
-    # Build `repo = JobRepository(db)`, call `data = repo.get_analytics_summary()`,
-    # and return `AnalyticsSummaryResponse(**data)`.
     repo = JobRepository(db)
     data = repo.get_analytics_summary()
     return AnalyticsSummaryResponse(**data)
@@ -30,9 +27,6 @@ def analytics_trends(
     db: Session = Depends(get_db),
 ):
     """Returns historical completed job analytics ordered newest-first."""
-    # TODO (Task 9C - Part 2):
-    # Build `repo = JobRepository(db)`, call `rows = repo.get_analytics_trends(limit=limit)`,
-    # and return `AnalyticsTrendsResponse(items=rows)`.
     repo = JobRepository(db)
     rows = repo.get_analytics_trends(limit=limit)
     return AnalyticsTrendsResponse(items=rows)
