@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
+import numpy as np
+
+from src.analytics.density import DensityHeatmap
+from src.analytics.traffic_stats import TrafficStatsAggregator
 from src.tracking.counter import (
     CountingLine,
     MultiLineCounter,
@@ -85,6 +92,90 @@ class TestMultiLineCounter(unittest.TestCase):
         self.assertEqual(res3["outgoing"], 1)
         self.assertEqual(res3["by_line"]["gate_b"]["outgoing"], 1)
         self.assertEqual(res3["total"], 3)
+
+
+class TestDensityHeatmap(unittest.TestCase):
+    """Tests for Task 11A: spatial density accumulation, masked overlay, congestion summary."""
+
+    def test_density_accumulation_overlay_and_summary(self) -> None:
+        hm = DensityHeatmap(
+            frame_width=160,
+            frame_height=120,
+            grid_rows=6,
+            grid_cols=8,
+            decay=1.0,
+            congestion_track_threshold=4,
+        )
+        # Empty heatmap overlay leaves black frame untouched
+        blank = np.zeros((120, 160, 3), dtype=np.uint8)
+        np.testing.assert_array_equal(hm.render_overlay(blank), blank)
+
+        # Two tracked cars in bottom-right region + one tentative track ignored
+        t1 = Track(track_id=1, bbox=(100.0, 60.0, 140.0, 100.0), class_id=0, confidence=0.9)
+        t1.update(bbox=(100.0, 60.0, 140.0, 100.0), confidence=0.9)  # hits=2 -> Tracked
+        t2 = Track(track_id=2, bbox=(110.0, 70.0, 150.0, 110.0), class_id=0, confidence=0.9)
+        t2.update(bbox=(110.0, 70.0, 150.0, 110.0), confidence=0.9)  # Tracked
+        t_tentative = Track(track_id=3, bbox=(0.0, 0.0, 20.0, 20.0), class_id=0, confidence=0.5)
+
+        hm.update([t1, t2, t_tentative])
+        summary = hm.get_summary()
+        self.assertEqual(summary["frames_recorded"], 1)
+        self.assertEqual(summary["max_active_tracks"], 2)
+        self.assertEqual(summary["congestion_level"], "medium")
+        self.assertEqual(summary["peak_density"], 2.0)
+
+        overlay = hm.render_overlay(blank, alpha=0.5)
+        self.assertGreater(int(overlay[80, 120].sum()), 0)  # active road region colored
+        self.assertEqual(int(overlay[5, 5].sum()), 0)       # unvisited corner stays black
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            saved = hm.save_overlay(Path(tmpdir) / "heatmap.png", blank)
+            self.assertTrue(saved.exists())
+
+
+class TestTrafficStatsAggregator(unittest.TestCase):
+    """Tests for Task 11B: video-time window bucketing, flow rate, and JSON export."""
+
+    def test_time_window_bucketing_and_json_export(self) -> None:
+        # 10 fps, 5s window -> frames 1..50 in window 0 ([0s, 5s)), frame 51+ in window 1 ([5s, 10s))
+        stats = TrafficStatsAggregator(fps=10.0, window_seconds=5.0)
+        t1 = Track(track_id=1, bbox=(10.0, 10.0, 30.0, 30.0), class_id=0, confidence=0.9)
+        t1.update(bbox=(10.0, 15.0, 30.0, 35.0), confidence=0.9)  # Tracked
+
+        stats.record_frame(
+            frame_idx=5,
+            tracks=[t1],
+            crossing_events=[
+                {"line_name": "entry_gate", "class_name": "car", "direction": "incoming"}
+            ],
+        )
+        stats.record_frame(
+            frame_idx=55,
+            tracks=[t1],
+            crossing_events=[
+                {"line_name": "exit_gate", "class_name": "bus", "direction": "outgoing"},
+                {"line_name": "exit_gate", "class_name": "car", "direction": "incoming"},
+            ],
+        )
+
+        summary = stats.get_summary()
+        self.assertEqual(summary["num_windows"], 2)
+        self.assertEqual(summary["total_crossings"], 3)
+        self.assertEqual(summary["class_distribution"], {"car": 2, "bus": 1})
+
+        windows = summary["windows"]
+        self.assertEqual(windows[0]["window_start_sec"], 0.0)
+        self.assertEqual(windows[0]["total"], 1)
+        self.assertEqual(windows[0]["flow_rate_per_min"], 12.0)  # 1 * (60 / 5)
+        self.assertEqual(windows[1]["window_start_sec"], 5.0)
+        self.assertEqual(windows[1]["total"], 2)
+        self.assertEqual(windows[1]["flow_rate_per_min"], 24.0)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_path = stats.export_json(Path(tmpdir) / "traffic_stats.json")
+            self.assertTrue(json_path.exists())
+            loaded = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(loaded["total_crossings"], 3)
 
 
 if __name__ == "__main__":
