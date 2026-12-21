@@ -34,9 +34,9 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 ## Phase 4 — Backend & Asynchronous Processing (Days 16–22)
 - [x] **VERIFIED**: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)
 - [x] **VERIFIED**: Alembic migrations setup
-- [ ] `IN_PROGRESS`: Redis queue, job manager & independent video worker (`src/workers/`)
-- [ ] `NOT_STARTED`: FastAPI routes (`POST /jobs/video`, `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results`, `DELETE /jobs/{job_id}`, `GET /analytics/summary`, `GET /analytics/trends`, `WS /ws/jobs/{job_id}`)
-- [ ] `NOT_STARTED`: Preserve all v1 endpoints (`/`, `/health`, `/detect/image`, `/track/video`) & integration tests
+- [x] **VERIFIED**: Redis queue, job manager & independent video worker (`src/workers/`)
+- [x] **VERIFIED**: FastAPI routes (`POST /jobs/video`, `GET /jobs/{job_id}`, `GET /jobs/{job_id}/results`, `DELETE /jobs/{job_id}`, `GET /analytics/summary`, `GET /analytics/trends`, `WS /ws/jobs/{job_id}`)
+- [x] **VERIFIED**: Preserve all v1 endpoints (`/`, `/health`, `/detect/image`, `/track/video`) & integration tests
 
 ## Phase 5 — Model Optimization (Days 23–25)
 - [ ] `NOT_STARTED`: Implement `src/deployment/onnx_export.py` & prediction parity validation
@@ -45,7 +45,7 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 
 ## Phase 6 — Dashboard & Release (Days 26–30)
 - [ ] `NOT_STARTED`: Upgrade `dashboard.py` (Overview, Video Monitoring, Traffic Analytics, Historical Reports, Model Performance + CSV export)
-- [ ] `NOT_STARTED`: Upgrade `Dockerfile`, `docker-compose.yml` (API + Worker + Dashboard + Postgres + Redis), `.github/workflows/ci.yml`
+- [x] **COMPLETED**: Upgrade `Dockerfile`, `docker-compose.yml` (API + Worker + Dashboard + Postgres + Redis), `.github/workflows/ci.yml` *(live `docker compose up --build` pending in Docker Desktop)*
 - [ ] `NOT_STARTED`: Finalize `README.md`, demo video, and `visiontrack-v2.0.0` release
 
 ---

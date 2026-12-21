@@ -1,0 +1,29 @@
+# VisionTrack 2.0 — Traffic Analytics & Multi-Line Counting Configuration
+# Normalized coordinates [0.0, 1.0] scale automatically to any input video resolution.
+
+counting_lines:
+  - name: "entry_gate"
+    start: [0.0, 0.40]
+    end: [1.0, 0.40]
+    incoming_label: "incoming"
+    outgoing_label: "outgoing"
+    invert_direction: false
+
+  - name: "exit_gate"
+    start: [0.0, 0.70]
+    end: [1.0, 0.70]
+    incoming_label: "incoming"
+    outgoing_label: "outgoing"
+    invert_direction: false
+
+analytics:
+  # Aggregation bucket size in seconds for time-window traffic stats
+  time_window_seconds: 10.0
+
+  # Grid resolution & decay for spatial density heatmaps
+  heatmap_grid_rows: 12
+  heatmap_grid_cols: 16
+  heatmap_decay: 0.98
+
+  # Active tracks threshold triggering a congestion warning event
+  congestion_track_threshold: 12

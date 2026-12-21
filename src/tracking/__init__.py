@@ -25,9 +25,13 @@ from src.tracking.association import (
 )
 from src.tracking.counter import (
     Point,
+    CountingLine,
     ccw,
     do_segments_intersect,
+    classify_crossing_direction,
+    load_counting_lines_from_yaml,
     VehicleCounter,
+    MultiLineCounter,
 )
 
 __all__ = [
@@ -44,7 +48,11 @@ __all__ = [
     "compute_iou_cost_matrix",
     "associate_detections_to_tracks",
     "Point",
+    "CountingLine",
     "ccw",
     "do_segments_intersect",
+    "classify_crossing_direction",
+    "load_counting_lines_from_yaml",
     "VehicleCounter",
+    "MultiLineCounter",
 ]

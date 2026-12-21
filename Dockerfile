@@ -28,12 +28,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy application source code and models
+# Copy application source code, migrations, and models
 COPY configs/ ./configs/
 COPY models/ ./models/
 COPY src/ ./src/
+COPY alembic/ ./alembic/
 COPY data/samples/ ./data/samples/
-COPY main.py dashboard.py ./
+COPY alembic.ini main.py dashboard.py ./
 
 # Expose FastAPI (8000) and Streamlit (8501) ports
 EXPOSE 8000 8501

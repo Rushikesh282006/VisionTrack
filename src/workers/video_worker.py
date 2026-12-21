@@ -12,7 +12,6 @@ import cv2
 import redis
 from sqlalchemy import Engine
 
-from src.api.app import find_weights
 from src.database.connection import get_session_factory
 from src.database.models import JobStatus
 from src.database.repositories import JobRepository
@@ -41,6 +40,7 @@ def get_worker_detector() -> YOLODetector:
     """Returns process-cached YOLODetector, initializing it on first call."""
     global _WORKER_DETECTOR
     if _WORKER_DETECTOR is None:
+        from src.api.app import find_weights
         model_path = find_weights()
         device = get_device()
         logger.info(f"Worker initializing singleton YOLODetector from {model_path} on {device}...")
@@ -105,4 +105,86 @@ def process_video_job(
         #       repo.update_status(job_id, JobStatus.FAILED.value, error_message=str(exc))
         #       publish_job_progress(r_conn, job_id, {"status": "failed", "error": str(exc)})
         #       raise
-        raise NotImplementedError("Task 8A: Implement process_video_job")
+        job = repo.get_job(job_id)
+        if job is None:
+            raise ValueError(f"Job not found: {job_id}")
+
+        if job.status == JobStatus.CANCELLED.value or is_job_cancelled(r_conn, job_id):
+            repo.update_status(job_id, JobStatus.CANCELLED.value)
+            publish_job_progress(r_conn, job_id, {"status": "cancelled", "progress": job.progress})
+            return {"status": "cancelled"}
+
+        repo.update_status(job_id, JobStatus.PROCESSING.value, progress=0.0)
+        publish_job_progress(r_conn, job_id, {"status": "processing", "progress": 0.0})
+
+        try:
+            cap = cv2.VideoCapture(job.input_path)
+            if not cap.isOpened():
+                raise FileNotFoundError(f"Could not open video file at: {job.input_path}")
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+            cap.release()
+
+            effective_frames = min(job.max_frames, total_frames) if job.max_frames else total_frames
+            active_detector = detector or get_worker_detector()
+            class_names = getattr(active_detector, "class_names", None)
+            tracker = ByteTrackTracker(high_conf_thresh=job.conf_threshold)
+            trip_y = float(h * job.tripwire_ratio)
+            counter = VehicleCounter((0.0, trip_y), (float(w), trip_y), class_names=class_names)
+            pipeline = VideoPipeline(active_detector, tracker, counter, class_names=class_names)
+            output_file = Path("outputs/jobs/results") / f"{job_id}_annotated.mp4"
+
+            def on_frame(_annotated_bgr, info: dict[str, Any]) -> None:
+                if is_job_cancelled(r_conn, job_id):
+                    raise JobCancelledError("Cancelled by user")
+                pct = min(0.99, info["frame_idx"] / max(effective_frames, 1))
+                publish_job_progress(
+                    r_conn,
+                    job_id,
+                    {
+                        "status": "processing",
+                        "progress": round(pct, 3),
+                        "frame_idx": info["frame_idx"],
+                        "total_frames": effective_frames,
+                        "fps": round(info["fps"], 2),
+                        "counts": info["counts"],
+                    },
+                )
+                if info["frame_idx"] == 1 or info["frame_idx"] % 5 == 0:
+                    repo.update_status(job_id, JobStatus.PROCESSING.value, progress=pct)
+
+            metrics = pipeline.process_video(
+                job.input_path,
+                output_path=str(output_file),
+                max_frames=job.max_frames,
+                frame_callback=on_frame,
+                conf_threshold=job.conf_threshold,
+            )
+
+            counts = metrics["counts"]
+            repo.save_results(
+                job_id=job_id,
+                frames_processed=metrics["frames_processed"],
+                avg_fps=metrics["avg_fps"],
+                incoming_count=counts["incoming"],
+                outgoing_count=counts["outgoing"],
+                total_count=counts["total"],
+                class_counts=counts.get("details", {}),
+                output_path=str(output_file),
+            )
+            publish_job_progress(
+                r_conn,
+                job_id,
+                {"status": "completed", "progress": 1.0, "counts": counts},
+            )
+            return metrics
+
+        except JobCancelledError:
+            repo.update_status(job_id, JobStatus.CANCELLED.value)
+            publish_job_progress(r_conn, job_id, {"status": "cancelled"})
+            return {"status": "cancelled"}
+        except Exception as exc:
+            repo.update_status(job_id, JobStatus.FAILED.value, error_message=str(exc))
+            publish_job_progress(r_conn, job_id, {"status": "failed", "error": str(exc)})
+            raise

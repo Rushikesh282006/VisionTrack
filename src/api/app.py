@@ -21,6 +21,7 @@ from src.tracking.tracker import SimpleTracker
 from src.tracking.counter import VehicleCounter
 from src.pipeline import VideoPipeline
 from src.utils import get_device, setup_logger
+from src.api.routes import analytics_router, jobs_router, websocket_router
 from src.api.schemas import (
     DetectionResponse,
     DetectionItem,
@@ -95,6 +96,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(jobs_router)
+app.include_router(analytics_router)
+app.include_router(websocket_router)
 
 
 @app.get("/", tags=["General"])
