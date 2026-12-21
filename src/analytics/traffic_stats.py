@@ -71,7 +71,26 @@ class TrafficStatsAggregator:
         #    - Increment `bucket[direction]`, `bucket["total"]`, and `self.total_crossings`.
         #    - Increment `bucket["by_class"][class_name]` and `self.class_totals[class_name]`.
         #    - Increment `bucket["by_line"][line_name]` (init to 0 if missing).
-        raise NotImplementedError("Task 11B: Implement TrafficStatsAggregator.record_frame")
+        bucket_idx = int(max(frame_idx - 1, 0) / self.fps // self.window_seconds)
+        bucket = self._get_or_create_bucket(bucket_idx)
+        active_count = sum(1 for t in tracks if t.state == "Tracked")
+        bucket["_active_samples"].append(active_count)
+        for event in crossing_events:
+            direction = event.get("direction", "incoming")
+            class_name = event.get("class_name", "car")
+            line_name = event.get("line_name", "default")
+            bucket[direction] += 1
+            bucket["total"] += 1
+            self.total_crossings += 1
+            bucket["by_class"][class_name] = (
+                bucket["by_class"].get(class_name, 0) + 1
+            )
+            self.class_totals[class_name] = (
+                self.class_totals.get(class_name, 0) + 1
+            )
+            bucket["by_line"][line_name] = (
+                bucket["by_line"].get(line_name, 0) + 1
+            )
 
     def get_windows(self) -> list[dict[str, Any]]:
         """Returns time-ordered window statistics including flow rate (vehicles/min)."""

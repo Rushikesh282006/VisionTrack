@@ -6,9 +6,12 @@ Independent of FastAPI, Redis, and Streamlit.
 """
 
 from src.analytics.density import DensityHeatmap
+from src.analytics.event_processor import EventProcessor, TrafficEvent
 from src.analytics.traffic_stats import TrafficStatsAggregator
 
 __all__ = [
     "DensityHeatmap",
+    "EventProcessor",
+    "TrafficEvent",
     "TrafficStatsAggregator",
 ]

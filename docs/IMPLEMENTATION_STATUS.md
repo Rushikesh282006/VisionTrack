@@ -26,10 +26,10 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [x] **VERIFIED**: Add crossing, occlusion, missed/low-conf detection tests & identity-annotated tracking evaluation
 
 ## Phase 3 — Traffic Analytics (Days 12–15)
-- [ ] `NOT_STARTED`: Create `configs/counting_config.yaml` & upgrade `src/tracking/counter.py` (multi-line, directional, backward-compatible)
-- [ ] `NOT_STARTED`: Implement `src/analytics/density.py` (traffic density heatmaps)
-- [ ] `NOT_STARTED`: Implement `src/analytics/traffic_stats.py` (time-window statistics & JSON export)
-- [ ] `NOT_STARTED`: Implement `src/analytics/event_processor.py` (structured analytics events)
+- [x] **VERIFIED**: Create `configs/counting_config.yaml` & upgrade `src/tracking/counter.py` (multi-line, directional, backward-compatible)
+- [x] **VERIFIED**: Implement `src/analytics/density.py` (traffic density heatmaps)
+- [x] **VERIFIED**: Implement `src/analytics/traffic_stats.py` (time-window statistics & JSON export)
+- [x] **VERIFIED**: Implement `src/analytics/event_processor.py` (structured analytics events)
 
 ## Phase 4 — Backend & Asynchronous Processing (Days 16–22)
 - [x] **VERIFIED**: PostgreSQL connection, SQLAlchemy models & repositories (`src/database/`)

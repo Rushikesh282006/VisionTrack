@@ -7,17 +7,21 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 from src.analytics.density import DensityHeatmap
+from src.analytics.event_processor import EventProcessor
 from src.analytics.traffic_stats import TrafficStatsAggregator
+from src.detection import Detection, DetectionResult
+from src.pipeline import VideoPipeline
 from src.tracking.counter import (
     CountingLine,
     MultiLineCounter,
     classify_crossing_direction,
     load_counting_lines_from_yaml,
 )
-from src.tracking.tracker import Track
+from src.tracking.tracker import ByteTrackTracker, Track
 
 
 class TestMultiLineCounter(unittest.TestCase):
@@ -176,6 +180,127 @@ class TestTrafficStatsAggregator(unittest.TestCase):
             self.assertTrue(json_path.exists())
             loaded = json.loads(json_path.read_text(encoding="utf-8"))
             self.assertEqual(loaded["total_crossings"], 3)
+
+
+class _MovingBoxDetector:
+    """Deterministic detector reading a green rectangle across frames."""
+
+    def __init__(self) -> None:
+        self.class_names = {0: "car"}
+
+    def predict(
+        self,
+        image_source: np.ndarray,
+        imgsz: int = 640,
+        return_annotated: bool = False,
+        conf_threshold: float | None = None,
+    ) -> DetectionResult:
+        _ = (imgsz, return_annotated, conf_threshold)
+        ys, xs = np.where(image_source[:, :, 1] > 128)
+        dets = []
+        if len(xs) > 0:
+            dets.append(
+                Detection(
+                    box=(float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())),
+                    confidence=0.95,
+                    class_id=0,
+                    class_name="car",
+                )
+            )
+        return DetectionResult(
+            detections=dets,
+            inference_time_ms=1.0,
+            orig_shape=(int(image_source.shape[0]), int(image_source.shape[1])),
+            annotated_image=None,
+        )
+
+
+class TestEventProcessorAndIntegration(unittest.TestCase):
+    """Tests for Task 12: rising-edge congestion alerts & full Phase 3 pipeline wiring."""
+
+    def test_event_processor_rising_edge_congestion_and_export(self) -> None:
+        proc = EventProcessor(fps=10.0, congestion_track_threshold=2)
+
+        t1 = Track(track_id=1, bbox=(0.0, 0.0, 10.0, 10.0), class_id=0, confidence=0.9)
+        t1.update(bbox=(0.0, 1.0, 10.0, 11.0), confidence=0.9)
+        t2 = Track(track_id=2, bbox=(20.0, 0.0, 30.0, 10.0), class_id=0, confidence=0.9)
+        t2.update(bbox=(20.0, 1.0, 30.0, 11.0), confidence=0.9)
+
+        # Frame 1: 2 tracks >= threshold(2) -> emits 1 congestion_alert + 1 crossing
+        ev1 = proc.process_frame(
+            frame_idx=1,
+            tracks=[t1, t2],
+            crossing_events=[{"line_name": "gate_a", "track_id": 1, "direction": "incoming"}],
+        )
+        self.assertEqual(len(ev1), 2)
+        self.assertEqual(ev1[0]["event_type"], "line_crossing")
+        self.assertEqual(ev1[1]["event_type"], "congestion_alert")
+
+        # Frame 2: still >= threshold -> NO duplicate congestion alert
+        ev2 = proc.process_frame(frame_idx=2, tracks=[t1, t2], crossing_events=[])
+        self.assertEqual(ev2, [])
+
+        # Frame 3: drops below threshold, then Frame 4 rises again -> triggers second alert
+        proc.process_frame(frame_idx=3, tracks=[t1], crossing_events=[])
+        ev4 = proc.process_frame(frame_idx=4, tracks=[t1, t2], crossing_events=[])
+        self.assertEqual(len(ev4), 1)
+        self.assertEqual(ev4[0]["event_type"], "congestion_alert")
+
+        summary = proc.get_summary()
+        self.assertEqual(summary["line_crossing_events"], 1)
+        self.assertEqual(summary["congestion_alerts"], 2)
+        self.assertEqual(len(proc.get_events("congestion_alert")), 2)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_json = proc.export_json(Path(tmpdir) / "events.json")
+            self.assertTrue(out_json.exists())
+            parsed = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(parsed["total_events"], 3)
+
+    def test_phase3_pipeline_end_to_end_analytics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            in_vid = Path(tmpdir) / "in.mp4"
+            out_vid = Path(tmpdir) / "out.mp4"
+
+            # 16-frame video: 44px-tall car steps 8px/frame (IoU ~ 0.69) across y=80 & y=140
+            w, h = 240, 200
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            writer = cv2.VideoWriter(str(in_vid), fourcc, 10.0, (w, h))
+            for i in range(16):
+                frame = np.zeros((h, w, 3), dtype=np.uint8)
+                y_top = 30 + i * 8
+                cv2.rectangle(frame, (90, y_top), (140, y_top + 44), (0, 255, 0), -1)
+                writer.write(frame)
+            writer.release()
+
+            counter = MultiLineCounter.from_yaml(
+                "configs/counting_config.yaml", frame_width=w, frame_height=h, class_names={0: "car"}
+            )
+            heatmap = DensityHeatmap(frame_width=w, frame_height=h, congestion_track_threshold=2)
+            stats = TrafficStatsAggregator(fps=10.0, window_seconds=5.0)
+            events = EventProcessor(fps=10.0, congestion_track_threshold=2)
+
+            pipeline = VideoPipeline(
+                detector=_MovingBoxDetector(),
+                tracker=ByteTrackTracker(high_conf_thresh=0.5),
+                counter=counter,
+                class_names={0: "car"},
+                density_heatmap=heatmap,
+                stats_aggregator=stats,
+                event_processor=events,
+            )
+
+            metrics = pipeline.process_video(str(in_vid), output_path=str(out_vid), max_frames=16)
+            self.assertTrue(out_vid.exists())
+            self.assertEqual(metrics["frames_processed"], 16)
+            self.assertIn("analytics", metrics)
+            self.assertIn("by_line", metrics["analytics"])
+            self.assertIn("entry_gate", metrics["analytics"]["by_line"])
+            self.assertIn("exit_gate", metrics["analytics"]["by_line"])
+            self.assertEqual(metrics["counts"]["total"], 2)  # crossed entry_gate + exit_gate
+            self.assertEqual(metrics["analytics"]["density"]["frames_recorded"], 16)
+            self.assertEqual(metrics["analytics"]["time_windows"]["total_crossings"], 2)
+            self.assertEqual(metrics["analytics"]["events"]["line_crossing_events"], 2)
 
 
 if __name__ == "__main__":

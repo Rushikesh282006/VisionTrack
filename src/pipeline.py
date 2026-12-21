@@ -7,12 +7,15 @@ and Live HUD Telemetry Dashboard developed during Day 5.
 
 import time
 from pathlib import Path
-from typing import Optional, Callable, Union
+from typing import Any, Optional, Callable, Union
 import cv2
 import numpy as np
 
+from src.analytics.density import DensityHeatmap
+from src.analytics.event_processor import EventProcessor
+from src.analytics.traffic_stats import TrafficStatsAggregator
 from src.tracking.tracker import Track, SimpleTracker, ByteTrackTracker
-from src.tracking.counter import VehicleCounter, Point
+from src.tracking.counter import CountingLine, MultiLineCounter, VehicleCounter, Point
 
 
 def draw_track_trail(
@@ -52,30 +55,48 @@ def render_pipeline_hud(
     counts: dict,
     fps: float,
     class_names: dict[int, str],
+    counting_lines: Optional[list[CountingLine]] = None,
 ) -> np.ndarray:
     """
     Renders all visual telemetry:
-    1. Tripwire line with text label.
+    1. Virtual tripwire line(s) with text label(s).
     2. Active track bounding boxes, IDs, and motion trails.
     3. Semi-transparent top HUD dashboard with FPS and directional counters.
     """
     canvas = frame.copy()
     h, w = canvas.shape[:2]
 
-    # 1. Draw Tripwire Line & Label
-    p1 = (int(tripwire_start[0]), int(tripwire_start[1]))
-    p2 = (int(tripwire_end[0]), int(tripwire_end[1]))
-    cv2.line(canvas, p1, p2, (0, 0, 255), 3, lineType=cv2.LINE_AA)
-    cv2.putText(
-        canvas,
-        "TRIPWIRE",
-        (p1[0] + 5, max(p1[1] - 8, 15)),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.5,
-        (0, 0, 255),
-        1,
-        cv2.LINE_AA,
-    )
+    # 1. Draw Tripwire Line(s) & Label(s)
+    if counting_lines:
+        for idx, line in enumerate(counting_lines):
+            p1 = (int(line.line_start[0]), int(line.line_start[1]))
+            p2 = (int(line.line_end[0]), int(line.line_end[1]))
+            color = (0, 0, 255) if idx % 2 == 0 else (255, 140, 0)
+            cv2.line(canvas, p1, p2, color, 3, lineType=cv2.LINE_AA)
+            cv2.putText(
+                canvas,
+                line.name.upper(),
+                (p1[0] + 5, max(p1[1] - 8, 15)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
+    else:
+        p1 = (int(tripwire_start[0]), int(tripwire_start[1]))
+        p2 = (int(tripwire_end[0]), int(tripwire_end[1]))
+        cv2.line(canvas, p1, p2, (0, 0, 255), 3, lineType=cv2.LINE_AA)
+        cv2.putText(
+            canvas,
+            "TRIPWIRE",
+            (p1[0] + 5, max(p1[1] - 8, 15)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.5,
+            (0, 0, 255),
+            1,
+            cv2.LINE_AA,
+        )
 
     # 2. Draw each active Track
     for t in tracks:
@@ -130,13 +151,19 @@ class VideoPipeline:
         self,
         detector,
         tracker: Optional[Union[SimpleTracker, ByteTrackTracker]] = None,
-        counter: Optional[VehicleCounter] = None,
+        counter: Optional[Union[VehicleCounter, MultiLineCounter]] = None,
         class_names: Optional[dict[int, str]] = None,
+        density_heatmap: Optional[DensityHeatmap] = None,
+        stats_aggregator: Optional[TrafficStatsAggregator] = None,
+        event_processor: Optional[EventProcessor] = None,
     ):
         self.detector = detector
         # TODO (Task 5A): If `tracker is None`, default to ByteTrackTracker()!
         self.tracker = tracker if tracker is not None else ByteTrackTracker()
         self.counter = counter
+        self.density_heatmap = density_heatmap
+        self.stats_aggregator = stats_aggregator
+        self.event_processor = event_processor
         self.class_names = class_names or getattr(detector, "class_names", None) or {
             0: "car",
             1: "truck",
@@ -220,8 +247,16 @@ class VideoPipeline:
                 # 2. TRACK
                 tracks = self.tracker.update(detections)
 
-                # 3. COUNT
+                # 3. COUNT & ANALYTICS
                 last_counts = self.counter.update(tracks)
+                new_events = last_counts.get("new_events", [])
+
+                if self.density_heatmap is not None:
+                    self.density_heatmap.update(tracks)
+                if self.stats_aggregator is not None:
+                    self.stats_aggregator.record_frame(frame_count, tracks, new_events)
+                if self.event_processor is not None:
+                    self.event_processor.process_frame(frame_count, tracks, new_events)
 
                 # 4. TIMING & FPS
                 t_elapsed = time.perf_counter() - t_start
@@ -237,6 +272,7 @@ class VideoPipeline:
                     counts=last_counts,
                     fps=fps_current,
                     class_names=self.class_names,
+                    counting_lines=getattr(self.counter, "lines", None),
                 )
 
                 if writer:
@@ -256,8 +292,26 @@ class VideoPipeline:
                 writer.release()
 
         avg_fps = frame_count / max(total_time, 1e-5) if frame_count > 0 else 0.0
-        return {
+        result: dict[str, Any] = {
             "frames_processed": frame_count,
             "avg_fps": avg_fps,
             "counts": last_counts,
         }
+        if (
+            self.density_heatmap is not None
+            or self.stats_aggregator is not None
+            or self.event_processor is not None
+            or "by_line" in last_counts
+        ):
+            analytics: dict[str, Any] = {}
+            if "by_line" in last_counts:
+                analytics["by_line"] = last_counts["by_line"]
+            if self.density_heatmap is not None:
+                analytics["density"] = self.density_heatmap.get_summary()
+            if self.stats_aggregator is not None:
+                analytics["time_windows"] = self.stats_aggregator.get_summary()
+            if self.event_processor is not None:
+                analytics["events"] = self.event_processor.get_summary()
+            result["analytics"] = analytics
+
+        return result

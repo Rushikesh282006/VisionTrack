@@ -11,13 +11,15 @@ from typing import Any, Optional
 import cv2
 import redis
 from sqlalchemy import Engine
+import yaml
 
+from src.analytics import DensityHeatmap, EventProcessor, TrafficStatsAggregator
 from src.database.connection import get_session_factory
 from src.database.models import JobStatus
 from src.database.repositories import JobRepository
 from src.detection import YOLODetector
 from src.pipeline import VideoPipeline
-from src.tracking.counter import VehicleCounter
+from src.tracking.counter import CountingLine, MultiLineCounter
 from src.tracking.tracker import ByteTrackTracker
 from src.utils import get_device, setup_logger
 from src.workers.queue import (
@@ -123,17 +125,58 @@ def process_video_job(
                 raise FileNotFoundError(f"Could not open video file at: {job.input_path}")
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
             h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
             cap.release()
+
+            analytics_cfg: dict[str, Any] = {}
+            cfg_path = Path("configs/counting_config.yaml")
+            if cfg_path.exists():
+                with open(cfg_path, "r", encoding="utf-8") as cf:
+                    analytics_cfg = (yaml.safe_load(cf) or {}).get("analytics", {})
 
             effective_frames = min(job.max_frames, total_frames) if job.max_frames else total_frames
             active_detector = detector or get_worker_detector()
             class_names = getattr(active_detector, "class_names", None)
             tracker = ByteTrackTracker(high_conf_thresh=job.conf_threshold)
             trip_y = float(h * job.tripwire_ratio)
-            counter = VehicleCounter((0.0, trip_y), (float(w), trip_y), class_names=class_names)
-            pipeline = VideoPipeline(active_detector, tracker, counter, class_names=class_names)
+            counter = MultiLineCounter(
+                lines=[
+                    CountingLine(
+                        name="tripwire",
+                        line_start=(0.0, trip_y),
+                        line_end=(float(w), trip_y),
+                    )
+                ],
+                class_names=class_names,
+            )
+            density_heatmap = DensityHeatmap(
+                frame_width=w,
+                frame_height=h,
+                grid_rows=int(analytics_cfg.get("heatmap_grid_rows", 12)),
+                grid_cols=int(analytics_cfg.get("heatmap_grid_cols", 16)),
+                decay=float(analytics_cfg.get("heatmap_decay", 0.98)),
+                congestion_track_threshold=int(analytics_cfg.get("congestion_track_threshold", 12)),
+            )
+            stats_aggregator = TrafficStatsAggregator(
+                fps=fps,
+                window_seconds=float(analytics_cfg.get("time_window_seconds", 10.0)),
+            )
+            event_processor = EventProcessor(
+                fps=fps,
+                congestion_track_threshold=int(analytics_cfg.get("congestion_track_threshold", 12)),
+            )
+            pipeline = VideoPipeline(
+                active_detector,
+                tracker,
+                counter,
+                class_names=class_names,
+                density_heatmap=density_heatmap,
+                stats_aggregator=stats_aggregator,
+                event_processor=event_processor,
+            )
             output_file = Path("outputs/jobs/results") / f"{job_id}_annotated.mp4"
+            heatmap_file = Path("outputs/jobs/results") / f"{job_id}_heatmap.png"
 
             def on_frame(_annotated_bgr, info: dict[str, Any]) -> None:
                 if is_job_cancelled(r_conn, job_id):
@@ -163,6 +206,10 @@ def process_video_job(
             )
 
             counts = metrics["counts"]
+            density_heatmap.save_overlay(heatmap_file)
+            analytics_summary = metrics.get("analytics", {})
+            analytics_summary["heatmap_path"] = str(heatmap_file)
+
             repo.save_results(
                 job_id=job_id,
                 frames_processed=metrics["frames_processed"],
@@ -172,6 +219,7 @@ def process_video_job(
                 total_count=counts["total"],
                 class_counts=counts.get("details", {}),
                 output_path=str(output_file),
+                analytics_summary=analytics_summary,
             )
             publish_job_progress(
                 r_conn,

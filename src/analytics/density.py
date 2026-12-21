@@ -54,7 +54,19 @@ class DensityHeatmap:
         #      `x2_i = max(0, min(self.frame_width, int(round(x2))))`
         #      `y2_i = max(0, min(self.frame_height, int(round(y2))))`
         #    - If `x2_i > x1_i and y2_i > y1_i`: add `1.0` to `self.heatmap[y1_i:y2_i, x1_i:x2_i]`.
-        raise NotImplementedError("Task 11A: Implement DensityHeatmap.update")
+        if self.decay < 1.0:
+            self.heatmap *= self.decay
+        active = [t for t in tracks if t.state == "Tracked"]
+        self.frames_recorded += 1
+        self.active_track_history.append(len(active))
+        for t in active:
+            x1, y1, x2, y2 = t.bbox
+            x1_i = max(0, min(self.frame_width - 1, int(round(x1))))
+            y1_i = max(0, min(self.frame_height - 1, int(round(y1))))
+            x2_i = max(0, min(self.frame_width, int(round(x2))))
+            y2_i = max(0, min(self.frame_height, int(round(y2))))
+            if x2_i > x1_i and y2_i > y1_i:
+                self.heatmap[y1_i:y2_i, x1_i:x2_i] += 1.0
 
     def get_grid_density(self) -> np.ndarray:
         """Downsamples `self.heatmap` into a `(grid_rows, grid_cols)` mean-density matrix."""
@@ -79,7 +91,17 @@ class DensityHeatmap:
         #    `blended = cv2.addWeighted(canvas, 1.0 - alpha, colored, alpha, 0)`
         #    `canvas[mask] = blended[mask]`
         # 6. Return `canvas`.
-        raise NotImplementedError("Task 11A: Implement DensityHeatmap.render_overlay")
+        canvas = frame_bgr.copy()
+        if float(self.heatmap.max()) <= 0.0:
+            return canvas
+        blurred = cv2.GaussianBlur(self.heatmap, (0, 0), sigmaX=15, sigmaY=15)
+        norm_u8 = (blurred / max(float(blurred.max()), 1e-6) * 255.0).astype(np.uint8)
+        colored = cv2.applyColorMap(norm_u8, cv2.COLORMAP_JET)
+        mask = norm_u8 > 5
+        blended = cv2.addWeighted(canvas, 1.0 - alpha, colored, alpha, 0)
+        canvas[mask] = blended[mask]
+        return canvas
+
 
     def save_overlay(
         self, output_path: Union[str, Path], background_frame: Optional[np.ndarray] = None

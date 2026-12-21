@@ -156,3 +156,30 @@
 
 ### Next Objectives
 - **Phase 3 (Days 12–15) — Traffic Analytics**: Multi-line configurable counting (`configs/counting_config.yaml`, `src/tracking/counter.py`), traffic density heatmaps (`src/analytics/density.py`), time-window stats (`src/analytics/traffic_stats.py`), and structured event processor (`src/analytics/event_processor.py`).
+
+
+---
+
+## Phase 3 (Days 12–15) — Multi-Line Counting, Density Heatmaps, Time-Window Stats & Event Processor (2026-12-21)
+
+### Completed
+- **Multi-Line Configurable Counting (`configs/counting_config.yaml`, `src/tracking/counter.py`)**:
+  - Added normalized YAML tripwire configuration (`entry_gate`, `exit_gate`, time-window, heatmap grid/decay, and congestion threshold).
+  - Implemented `CountingLine`, `load_counting_lines_from_yaml`, general 2D cross-product direction classification (`classify_crossing_direction`), and `MultiLineCounter` with per-line `counted_ids` duplicate prevention and `new_events` emission while preserving `VehicleCounter` 100%.
+- **Spatial Traffic Density Heatmaps (`src/analytics/density.py`)**:
+  - Implemented `DensityHeatmap` (`update`, `get_grid_density`, `render_overlay` with Gaussian smoothing + foreground-masked `COLORMAP_JET`, `save_overlay`, and `get_summary` congestion classification).
+- **Time-Window Statistics (`src/analytics/traffic_stats.py`)**:
+  - Implemented `TrafficStatsAggregator` using deterministic video-time bucketing (`max(frame_idx - 1, 0) / fps`), flow rate (`vehicles/min`), average/peak active tracks, class/line breakdowns, and JSON export.
+- **Structured Events & End-to-End Wiring (`src/analytics/event_processor.py`, `src/pipeline.py`, `src/workers/video_worker.py`)**:
+  - Implemented `TrafficEvent` and `EventProcessor` with rising-edge `congestion_alert` hysteresis and JSON export.
+  - Integrated optional `MultiLineCounter`, `DensityHeatmap`, `TrafficStatsAggregator`, and `EventProcessor` into `VideoPipeline` (plus multi-line HUD rendering) and `process_video_job` (saving `{job_id}_heatmap.png` and persisting `analytics_summary` into `VideoJob`).
+
+### Files Created / Modified
+- Created: `configs/counting_config.yaml`, `src/analytics/__init__.py`, `src/analytics/density.py`, `src/analytics/traffic_stats.py`, `src/analytics/event_processor.py`, `tests/test_analytics.py`
+- Modified: `src/tracking/counter.py`, `src/tracking/__init__.py`, `src/pipeline.py`, `src/workers/video_worker.py`, `docs/IMPLEMENTATION_STATUS.md`, `docs/DEVELOPMENT_LOG.md`
+
+### Tests Run
+- `.\.venv\Scripts\pytest -v` → **59 passed, 2 warnings in 58.06s** (includes all 7 new Phase 3 unit & pipeline integration tests in `tests/test_analytics.py`).
+
+### Next Objectives
+- **Phase 5 (Days 23–25) — Model Optimization**: Implement `src/deployment/onnx_export.py` (ONNX export & PyTorch/ONNX parity validation), `src/deployment/inference_backend.py` (configurable PyTorch / ONNX Runtime backend), and actual CPU/GPU benchmarks (mean/P95 latency, FPS, model size, memory usage).
