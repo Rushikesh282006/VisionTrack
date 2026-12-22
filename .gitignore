@@ -11,6 +11,7 @@ runs/
 data/raw/
 data/processed/
 models/*.pt
+*.onnx
 outputs/test_temp/
 outputs/jobs/
 outputs/demo/dashboard_demo_*.mp4

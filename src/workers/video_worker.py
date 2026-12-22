@@ -6,7 +6,8 @@ outside the FastAPI request cycle. Loads YOLO weights ONCE per worker process.
 """
 
 from pathlib import Path
-from typing import Any, Optional
+import os
+from typing import Any, Optional, Union
 
 import cv2
 import redis
@@ -17,6 +18,7 @@ from src.analytics import DensityHeatmap, EventProcessor, TrafficStatsAggregator
 from src.database.connection import get_session_factory
 from src.database.models import JobStatus
 from src.database.repositories import JobRepository
+from src.deployment.inference_backend import ONNXDetector, create_inference_backend
 from src.detection import YOLODetector
 from src.pipeline import VideoPipeline
 from src.tracking.counter import CountingLine, MultiLineCounter
@@ -31,22 +33,26 @@ from src.workers.queue import (
 logger = setup_logger("VideoWorker")
 
 # Process-wide singleton detector (loaded once per worker process, NOT per job/frame)
-_WORKER_DETECTOR: Optional[YOLODetector] = None
+_WORKER_DETECTOR: Optional[Union[YOLODetector, ONNXDetector]] = None
 
 
 class JobCancelledError(RuntimeError):
     """Raised internally when a running video job is cancelled by the user."""
 
 
-def get_worker_detector() -> YOLODetector:
-    """Returns process-cached YOLODetector, initializing it on first call."""
+def get_worker_detector() -> Union[YOLODetector, ONNXDetector]:
+    """Returns process-cached detector (`pytorch` or `onnx`), initialized once per worker."""
     global _WORKER_DETECTOR
     if _WORKER_DETECTOR is None:
         from src.api.app import find_weights
+        backend = os.getenv("VISIONTRACK_BACKEND", "pytorch").strip().lower()
         model_path = find_weights()
+        if backend == "onnx":
+            onnx_candidate = os.getenv("VISIONTRACK_ONNX_PATH") or str(Path(model_path).with_suffix(".onnx"))
+            model_path = onnx_candidate
         device = get_device()
-        logger.info(f"Worker initializing singleton YOLODetector from {model_path} on {device}...")
-        _WORKER_DETECTOR = YOLODetector(model_path=model_path, device=device)
+        logger.info(f"Worker initializing singleton {backend} detector from {model_path} on {device}...")
+        _WORKER_DETECTOR = create_inference_backend(backend=backend, model_path=model_path, device=device)
     return _WORKER_DETECTOR
 
 

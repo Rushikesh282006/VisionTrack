@@ -1,0 +1,60 @@
+{
+  "export": {
+    "onnx_path": "C:\\Users\\Rushikesh Jagtap\\.vscode\\VS Code files\\Vision_Track\\VisionTrack\\models\\yolo26n.onnx",
+    "pt_size_mb": 5.29,
+    "onnx_size_mb": 9.43,
+    "opset": 17,
+    "imgsz": 640,
+    "input_shape": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "output_shape": [
+      1,
+      84,
+      8400
+    ],
+    "providers_available": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ]
+  },
+  "parity": {
+    "pt_count": 5,
+    "onnx_count": 5,
+    "matched_count": 5,
+    "match_rate": 1.0,
+    "mean_iou": 0.9826,
+    "max_conf_diff": 0.0996,
+    "passed": true
+  },
+  "benchmark": {
+    "device": "cpu",
+    "imgsz": 640,
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "rss_baseline_mb": 564.64,
+    "pytorch": {
+      "mean_ms": 522.91,
+      "p95_ms": 646.1,
+      "min_ms": 401.97,
+      "max_ms": 776.93,
+      "fps": 1.91,
+      "model_size_mb": 5.29,
+      "rss_mb": 605.22
+    },
+    "onnx": {
+      "mean_ms": 216.97,
+      "p95_ms": 271.67,
+      "min_ms": 179.63,
+      "max_ms": 289.41,
+      "fps": 4.61,
+      "model_size_mb": 9.43,
+      "rss_mb": 692.8
+    },
+    "speedup_factor": 2.41
+  }
+}

@@ -183,3 +183,29 @@
 
 ### Next Objectives
 - **Phase 5 (Days 23–25) — Model Optimization**: Implement `src/deployment/onnx_export.py` (ONNX export & PyTorch/ONNX parity validation), `src/deployment/inference_backend.py` (configurable PyTorch / ONNX Runtime backend), and actual CPU/GPU benchmarks (mean/P95 latency, FPS, model size, memory usage).
+
+
+---
+
+## Phase 5 (Days 23–25) — ONNX Export, Parity Validation & Runtime Benchmarking (2026-12-22)
+
+### Completed
+- **Dependencies**: Added `onnx>=1.16.0` and `onnxruntime>=1.18.0` (`onnx-1.24.0`, `onnxruntime-1.32.0`) to `requirements.txt`; added `*.onnx` to `.gitignore`.
+- **ONNX Export & Prediction Parity (`src/deployment/onnx_export.py`)**:
+  - Implemented `export_yolo_to_onnx` (isolated temp export, `onnx.checker.check_model` graph verification, ONNX Runtime tensor inspection) and `validate_onnx_parity` (greedy class-consistent IoU & confidence score parity validation).
+- **Standalone ONNX Runtime Backend & Benchmarks (`src/deployment/inference_backend.py`, `src/workers/video_worker.py`)**:
+  - Implemented `letterbox_image`, `resolve_onnx_providers` (explicit CUDA/CPU availability detection without assuming GPU support), `ONNXDetector` (pure OpenCV + ONNX Runtime inference returning `DetectionResult`), `create_inference_backend` factory, `benchmark_backends`, and `save_benchmark_report`.
+  - Wired `VISIONTRACK_BACKEND` / `VISIONTRACK_ONNX_PATH` support into `src/workers/video_worker.py`.
+- **Measured CPU Benchmark (`13th Gen Intel Core i5-1334U`, `640x640`, `data/samples/bus.jpg`, `warmup=3`, `timed_runs=15`)**:
+  - **Parity**: `5 / 5` matched (`match_rate = 1.0`, `mean_iou = 0.9826`, `max_conf_diff = 0.0996`, `passed = True`).
+  - **PyTorch (`models/yolo26n.pt`, `5.29 MB`)**: `mean = 522.91 ms`, `P95 = 646.10 ms`, `FPS = 1.91`, `RSS = 605.22 MB` (baseline `564.64 MB`).
+  - **ONNX Runtime (`models/yolo26n.onnx`, `9.43 MB`, `CPUExecutionProvider`)**: `mean = 216.97 ms`, `P95 = 271.67 ms`, `FPS = 4.61`, `RSS = 692.80 MB` (cumulative process RSS).
+  - **Speedup**: **`2.41x` faster mean CPU latency**.
+  - Saved full JSON report to `outputs/deployment_benchmark.json`.
+
+### Files Created / Modified
+- Created: `src/deployment/__init__.py`, `src/deployment/onnx_export.py`, `src/deployment/inference_backend.py`, `tests/test_deployment.py`, `outputs/deployment_benchmark.json`
+- Modified: `.gitignore`, `requirements.txt`, `src/workers/video_worker.py`, `docs/IMPLEMENTATION_STATUS.md`, `docs/DEVELOPMENT_LOG.md`
+
+### Next Objectives
+- **Phase 6 (Days 26–30) — Dashboard & Release**: Upgrade `dashboard.py` with 5 views (**Overview**, **Video Monitoring**, **Traffic Analytics**, **Historical Reports**, **Model Performance**) + CSV export, live-verify `docker compose up --build`, finalize `README.md`, and prepare `visiontrack-v2.0.0`.

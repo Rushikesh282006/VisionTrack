@@ -39,9 +39,9 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [x] **VERIFIED**: Preserve all v1 endpoints (`/`, `/health`, `/detect/image`, `/track/video`) & integration tests
 
 ## Phase 5 — Model Optimization (Days 23–25)
-- [ ] `NOT_STARTED`: Implement `src/deployment/onnx_export.py` & prediction parity validation
-- [ ] `NOT_STARTED`: Implement `src/deployment/inference_backend.py` (configurable PyTorch / ONNX Runtime)
-- [ ] `NOT_STARTED`: Benchmark PyTorch vs ONNX (mean/P95 latency, FPS, size, memory)
+- [x] **VERIFIED**: Implement `src/deployment/onnx_export.py` & prediction parity validation
+- [x] **VERIFIED**: Implement `src/deployment/inference_backend.py` (configurable PyTorch / ONNX Runtime)
+- [x] **VERIFIED**: Benchmark PyTorch vs ONNX (mean/P95 latency, FPS, size, memory)
 
 ## Phase 6 — Dashboard & Release (Days 26–30)
 - [ ] `NOT_STARTED`: Upgrade `dashboard.py` (Overview, Video Monitoring, Traffic Analytics, Historical Reports, Model Performance + CSV export)
