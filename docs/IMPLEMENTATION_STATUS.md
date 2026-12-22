@@ -44,9 +44,9 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [x] **VERIFIED**: Benchmark PyTorch vs ONNX (mean/P95 latency, FPS, size, memory)
 
 ## Phase 6 — Dashboard & Release (Days 26–30)
-- [ ] `NOT_STARTED`: Upgrade `dashboard.py` (Overview, Video Monitoring, Traffic Analytics, Historical Reports, Model Performance + CSV export)
+- [x] **VERIFIED**: Upgrade `dashboard.py` (Overview, Video Monitoring, Traffic Analytics, Historical Reports, Model Performance + CSV export)
 - [x] **COMPLETED**: Upgrade `Dockerfile`, `docker-compose.yml` (API + Worker + Dashboard + Postgres + Redis), `.github/workflows/ci.yml` *(live `docker compose up --build` pending in Docker Desktop)*
-- [ ] `NOT_STARTED`: Finalize `README.md`, demo video, and `visiontrack-v2.0.0` release
+- [x] **COMPLETED**: Finalize `README.md` *(demo video & `visiontrack-v2.0.0` Git tag/release pending user review)*
 
 ---
 
