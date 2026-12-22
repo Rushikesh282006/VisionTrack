@@ -2,15 +2,22 @@
 Unit tests for VisionTrack Day 3 Training & Metrics Module.
 """
 
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
+import torch
 import yaml
 from src.training import (
     compute_iou,
     load_train_config,
     resolve_train_device,
     validate_training_dataset,
+)
+from src.training.train import (
+    is_resumable_checkpoint,
+    resolve_resume_checkpoint,
+    sync_checkpoint_backup,
 )
 
 
@@ -92,6 +99,53 @@ class TestDay3TrainingPipeline(unittest.TestCase):
             )
             with self.assertRaises(FileNotFoundError):
                 validate_training_dataset(yaml_path)
+
+    def test_checkpoint_backup_and_auto_resume_resolution(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            local_save = tmp / "runs" / "kitti_yolo26n"
+            drive_backup = tmp / "drive" / "checkpoints"
+            (local_save / "weights").mkdir(parents=True)
+
+            # 1. Incomplete epoch=4 out of 50 -> resumable, next epoch = 5
+            last_pt = local_save / "weights" / "last.pt"
+            best_pt = local_save / "weights" / "best.pt"
+            results_csv = local_save / "results.csv"
+            torch.save({"epoch": 4, "train_args": {"epochs": 50}}, last_pt)
+            torch.save({"epoch": -1}, best_pt)
+            results_csv.write_text("epoch,metrics/mAP50(B)\n5,0.45\n", encoding="utf-8")
+
+            can_res, next_ep = is_resumable_checkpoint(last_pt, target_epochs=50)
+            self.assertTrue(can_res)
+            self.assertEqual(next_ep, 5)
+
+            # 2. Sync to Drive backup
+            sync_checkpoint_backup(local_save, drive_backup, "kitti_yolo26n")
+            self.assertTrue((drive_backup / "kitti_yolo26n_last.pt").exists())
+            self.assertTrue((drive_backup / "kitti_yolo26n_best.pt").exists())
+            self.assertTrue((drive_backup / "kitti_yolo26n_results.csv").exists())
+
+            # 3. Simulate wiped Colab VM: delete local save dir and restore from Drive
+            shutil.rmtree(local_save)
+            resumed = resolve_resume_checkpoint(
+                run_name="kitti_yolo26n",
+                local_save_dir=local_save,
+                checkpoint_export_dir=drive_backup,
+                target_epochs=50,
+            )
+            self.assertEqual(resumed, last_pt)
+            self.assertTrue(last_pt.exists())
+            self.assertTrue(best_pt.exists())
+            self.assertTrue(results_csv.exists())
+
+            # 4. Finished checkpoint (epoch == -1) is NOT marked resumable
+            torch.save({"epoch": -1}, drive_backup / "kitti_yolo26n_last.pt")
+            last_pt.unlink()
+            can_res_done, raw_ep = is_resumable_checkpoint(
+                drive_backup / "kitti_yolo26n_last.pt", target_epochs=50
+            )
+            self.assertFalse(can_res_done)
+            self.assertEqual(raw_ep, -1)
 
 
 if __name__ == "__main__":

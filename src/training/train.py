@@ -82,6 +82,113 @@ def validate_training_dataset(data_yaml_path: Union[str, Path]) -> dict[str, int
     return counts
 
 
+def is_resumable_checkpoint(
+    ckpt_path: Union[str, Path],
+    target_epochs: Optional[int] = None,
+) -> tuple[bool, int]:
+    """
+    Checks whether an Ultralytics `.pt` checkpoint represents an incomplete run.
+
+    Ultralytics sets `epoch = 0, 1, ...` on per-epoch checkpoints and resets
+    `epoch = -1` once training finishes or early-stops cleanly.
+
+    Returns:
+        (is_resumable, next_1_based_epoch_or_raw_epoch)
+    """
+    path = Path(ckpt_path)
+    if not path.exists() or not path.is_file():
+        return False, -2
+
+    try:
+        ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    except Exception as exc:
+        logger.warning(f"Could not inspect checkpoint {path}: {exc}")
+        return False, -2
+
+    if not isinstance(ckpt, dict):
+        return False, -2
+
+    last_epoch = ckpt.get("epoch", -1)
+    if last_epoch is None or int(last_epoch) < 0:
+        return False, -1
+
+    total = target_epochs
+    if total is None:
+        total = (ckpt.get("train_args") or {}).get("epochs")
+    if total is not None and (int(last_epoch) + 1) >= int(total):
+        return False, int(last_epoch)
+
+    return True, int(last_epoch) + 1
+
+
+def sync_checkpoint_backup(
+    save_dir: Union[str, Path],
+    export_dir: Union[str, Path],
+    run_name: str,
+) -> None:
+    """Copies `last.pt`, `best.pt`, and `results.csv` to persistent storage (e.g. Drive)."""
+    src_dir = Path(save_dir)
+    dst_dir = Path(export_dir)
+    dst_dir.mkdir(parents=True, exist_ok=True)
+
+    file_pairs = [
+        (src_dir / "weights" / "last.pt", dst_dir / f"{run_name}_last.pt"),
+        (src_dir / "weights" / "best.pt", dst_dir / f"{run_name}_best.pt"),
+        (src_dir / "results.csv", dst_dir / f"{run_name}_results.csv"),
+    ]
+    for src, dst in file_pairs:
+        if src.exists() and src.is_file():
+            shutil.copy2(src, dst)
+
+
+def resolve_resume_checkpoint(
+    run_name: str,
+    local_save_dir: Path,
+    checkpoint_export_dir: Optional[Union[str, Path]],
+    resume_from: Optional[Union[str, Path]] = None,
+    target_epochs: Optional[int] = None,
+) -> Optional[Path]:
+    """
+    Finds an incomplete checkpoint (`last.pt`) to resume from.
+    If restored from persistent backup (`checkpoint_export_dir`), copies `last.pt`,
+    `best.pt`, and `results.csv` into `local_save_dir` so training continues cleanly.
+    """
+    if resume_from is not None:
+        explicit = Path(resume_from)
+        can_resume, _ = is_resumable_checkpoint(explicit, target_epochs=target_epochs)
+        if not can_resume:
+            raise ValueError(f"Explicit resume checkpoint is not incomplete/resumable: {explicit}")
+        return explicit
+
+    local_last = local_save_dir / "weights" / "last.pt"
+    can_resume_local, _ = is_resumable_checkpoint(local_last, target_epochs=target_epochs)
+    if can_resume_local:
+        return local_last
+
+    if checkpoint_export_dir:
+        backup_dir = Path(checkpoint_export_dir)
+        backup_last = backup_dir / f"{run_name}_last.pt"
+        can_resume_backup, next_ep = is_resumable_checkpoint(
+            backup_last, target_epochs=target_epochs
+        )
+        if can_resume_backup:
+            (local_save_dir / "weights").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup_last, local_last)
+            backup_best = backup_dir / f"{run_name}_best.pt"
+            if backup_best.exists():
+                shutil.copy2(backup_best, local_save_dir / "weights" / "best.pt")
+            backup_csv = backup_dir / f"{run_name}_results.csv"
+            if backup_csv.exists():
+                shutil.copy2(backup_csv, local_save_dir / "results.csv")
+            logger.info(
+                f"Restored Drive checkpoint '{backup_last}' into '{local_last}' "
+                f"(resuming from epoch {next_ep + 1})."
+            )
+            return local_last
+
+    return None
+
+
 def train_model(
     config: dict[str, Any],
     device: str = "auto",
@@ -90,10 +197,14 @@ def train_model(
     tracking_uri: Optional[Union[str, Path]] = None,
     checkpoint_export_dir: Optional[Union[str, Path]] = None,
     validate_dataset: bool = True,
+    auto_resume: bool = True,
+    resume_from: Optional[Union[str, Path]] = None,
+    force_retrain: bool = False,
 ) -> dict[str, Any]:
     """
     Initializes the configured YOLO architecture and runs fine-tuning with
-    early stopping, validation evaluation, and MLflow experiment tracking.
+    early stopping, per-epoch persistent backup, disconnect auto-resume,
+    validation evaluation, and MLflow experiment tracking.
 
     Returns:
         dict: Summary of validation metrics, loss stats, save directory, and best checkpoint path.
@@ -107,28 +218,99 @@ def train_model(
 
     selected_device = resolve_train_device(device)
     model_spec = str(config["model"])
+    run_name = str(config.get("name", Path(model_spec).stem))
+    project_dir = Path(config.get("project", "runs/train"))
+    local_save_dir = project_dir / run_name
+    target_epochs = int(config.get("epochs", 50))
     train_args = {k: v for k, v in config.items() if k != "model"}
 
-    logger.info(f"Initializing explicit model '{model_spec}' on device='{selected_device}'...")
-    model = YOLO(model_spec)
+    resume_ckpt: Optional[Path] = None
+    already_completed_best: Optional[Path] = None
+
+    if not force_retrain and (auto_resume or resume_from is not None):
+        resume_ckpt = resolve_resume_checkpoint(
+            run_name=run_name,
+            local_save_dir=local_save_dir,
+            checkpoint_export_dir=checkpoint_export_dir,
+            resume_from=resume_from,
+            target_epochs=target_epochs,
+        )
+        # Check if persistent Drive backup already finished training earlier
+        if resume_ckpt is None and checkpoint_export_dir:
+            backup_dir = Path(checkpoint_export_dir)
+            backup_last = backup_dir / f"{run_name}_last.pt"
+            backup_best = backup_dir / f"{run_name}_best.pt"
+            if backup_best.exists() and backup_last.exists():
+                can_res, raw_ep = is_resumable_checkpoint(backup_last, target_epochs=target_epochs)
+                if not can_res and raw_ep == -1:
+                    (local_save_dir / "weights").mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(backup_best, local_save_dir / "weights" / "best.pt")
+                    shutil.copy2(backup_last, local_save_dir / "weights" / "last.pt")
+                    backup_csv = backup_dir / f"{run_name}_results.csv"
+                    if backup_csv.exists():
+                        shutil.copy2(backup_csv, local_save_dir / "results.csv")
+                    already_completed_best = local_save_dir / "weights" / "best.pt"
 
     tracker = ExperimentTracker(
         experiment_name=experiment_name,
         tracking_uri=tracking_uri,
         enabled=track_experiment,
     )
-    run_name = str(config.get("name", Path(model_spec).stem))
 
     with tracker.start_run(
         run_name=run_name,
-        tags={"model_spec": model_spec, "device": selected_device},
+        tags={
+            "model_spec": model_spec,
+            "device": selected_device,
+            "resumed": str(resume_ckpt is not None),
+        },
     ):
         tracker.log_params({"model": model_spec, "device": selected_device, **train_args})
 
-        train_results = model.train(**train_args, device=selected_device)
-        save_dir = Path(getattr(train_results, "save_dir", Path(config.get("project", "runs/train")) / run_name))
-        results_csv = save_dir / "results.csv"
-        best_weights = save_dir / "weights" / "best.pt"
+        if already_completed_best is not None:
+            logger.info(
+                f"Found already-completed Drive checkpoint at '{already_completed_best}'. "
+                "Skipping retraining (pass force_retrain=True to train from scratch)."
+            )
+            save_dir = local_save_dir
+            results_csv = save_dir / "results.csv"
+            best_weights = already_completed_best
+        else:
+            if resume_ckpt is not None:
+                logger.info(f"Resuming interrupted training from: {resume_ckpt}")
+                model = YOLO(str(resume_ckpt))
+            else:
+                logger.info(f"Initializing explicit model '{model_spec}' on device='{selected_device}'...")
+                model = YOLO(model_spec)
+
+            if checkpoint_export_dir:
+                def _on_fit_epoch_end(trainer_obj: Any) -> None:
+                    trainer_save_dir = Path(getattr(trainer_obj, "save_dir", local_save_dir))
+                    sync_checkpoint_backup(trainer_save_dir, checkpoint_export_dir, run_name)
+                    epoch_done = getattr(trainer_obj, "epoch", -1) + 1
+                    logger.info(
+                        f"Synced epoch {epoch_done} checkpoint (last.pt / best.pt / results.csv) "
+                        f"to '{checkpoint_export_dir}'."
+                    )
+
+                model.add_callback("on_fit_epoch_end", _on_fit_epoch_end)
+
+            if resume_ckpt is not None:
+                train_results = model.train(
+                    resume=str(resume_ckpt),
+                    data=config["data"],
+                    device=selected_device,
+                    save_dir=str(local_save_dir),
+                )
+            else:
+                train_results = model.train(**train_args, device=selected_device)
+
+            save_dir = Path(getattr(train_results, "save_dir", local_save_dir))
+            results_csv = save_dir / "results.csv"
+            best_weights = save_dir / "weights" / "best.pt"
+
+            if checkpoint_export_dir:
+                sync_checkpoint_backup(save_dir, checkpoint_export_dir, run_name)
 
         if results_csv.exists():
             tracker.log_ultralytics_results_csv(results_csv)
@@ -155,6 +337,7 @@ def train_model(
             "model_size_mb": val_report.model_size_mb,
             "save_dir": str(save_dir),
             "best_weights": str(best_weights) if best_weights.exists() else "",
+            "resumed": resume_ckpt is not None,
         }
 
         tracker.log_metrics({
@@ -173,12 +356,6 @@ def train_model(
         if best_weights.exists():
             tracker.log_artifact(best_weights, artifact_path="weights")
 
-        if checkpoint_export_dir and best_weights.exists():
-            export_dir = Path(checkpoint_export_dir)
-            export_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(best_weights, export_dir / f"{run_name}_best.pt")
-            logger.info(f"Exported best checkpoint to: {export_dir / f'{run_name}_best.pt'}")
-
     return metrics
 
 
@@ -187,7 +364,10 @@ def main() -> None:
     parser.add_argument("--config", type=str, default="configs/train_config.yaml", help="Training config YAML")
     parser.add_argument("--device", type=str, default="auto", help="Device ('auto', 'cpu', '0')")
     parser.add_argument("--no-mlflow", action="store_true", help="Disable MLflow tracking")
-    parser.add_argument("--export-dir", type=str, default=None, help="Optional checkpoint backup directory")
+    parser.add_argument("--export-dir", type=str, default=None, help="Optional per-epoch checkpoint backup directory")
+    parser.add_argument("--resume", type=str, default=None, help="Explicit last.pt checkpoint path to resume from")
+    parser.add_argument("--no-auto-resume", action="store_true", help="Disable automatic resume from saved last.pt")
+    parser.add_argument("--force-retrain", action="store_true", help="Ignore existing checkpoints and train from epoch 1")
     args = parser.parse_args()
 
     cfg = load_train_config(args.config)
@@ -197,6 +377,9 @@ def main() -> None:
         device=args.device,
         track_experiment=not args.no_mlflow,
         checkpoint_export_dir=args.export_dir,
+        auto_resume=not args.no_auto_resume,
+        resume_from=args.resume,
+        force_retrain=args.force_retrain,
     )
     print("\nTraining complete! Validation metrics:")
     for key in ("precision", "recall", "map50", "map50_95", "model_size_mb"):
