@@ -16,7 +16,7 @@ Status Legend: `NOT_STARTED` | `IN_PROGRESS` | `BLOCKED` | `COMPLETED` | `VERIFI
 - [x] **VERIFIED**: Implement `src/training/experiment_tracker.py` (MLflow integration)
 - [x] **VERIFIED**: Implement `src/evaluation/detection_metrics.py` (mAP@50, mAP@50:95, per-class AP, confusion matrix, latency)
 - [x] **VERIFIED**: Upgrade `src/training/train.py` & `notebooks/kitti_traffic_training_colab.ipynb` (Colab GPU + Drive checkpoints + early stopping)
-- [ ] `BLOCKED` *(Requires user's Google Colab GPU session)*: Run Colab GPU training & benchmark pretrained vs fine-tuned model
+- [x] **VERIFIED**: Run Kaggle T4 GPU training (50 epochs) & benchmark pretrained vs fine-tuned model (`mAP@50: 0.2753 -> 0.8706`)
 
 ## Phase 2 — Advanced Tracking (Days 7–11)
 - [x] **VERIFIED**: Implement `src/tracking/kalman_filter.py` (predict + update)

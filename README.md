@@ -164,12 +164,13 @@ pip install -r requirements.txt
 
 Copy `.env.example` to `.env` when running against PostgreSQL and Redis locally. Without `DATABASE_URL` set, local runs fall back cleanly to SQLite (`sqlite:///./visiontrack.db`).
 
-### 1. Full Docker Compose Stack (API + Worker + Dashboard + Postgres + Redis)
+### 1. Full Docker Compose Stack (6 Services: API + Worker + React UI + Streamlit + Postgres + Redis)
 
 ```powershell
 docker compose up --build
 ```
 
+* **React Control-Room UI (Vite + Tailwind + Recharts)**: `http://localhost:3000`
 * **FastAPI API & Swagger Docs**: `http://localhost:8000/docs` *(automatically runs `alembic upgrade head` on startup)*
 * **Streamlit 5-Section UI**: `http://localhost:8501`
 * **RQ Background Worker**: `visiontrack_worker` consuming `visiontrack_video` jobs from Redis (`6379`) and persisting results in PostgreSQL (`5432`).
@@ -183,10 +184,13 @@ docker compose up --build
 # Start FastAPI microservice
 .\.venv\Scripts\uvicorn src.api.app:app --host 127.0.0.1 --port 8000 --reload
 
+# Start React UI dev server (proxies /api -> http://127.0.0.1:8000)
+npm --prefix frontend run dev
+
 # Start RQ background video worker (Linux/Docker/WSL with Redis running)
 # rq worker -u redis://localhost:6379/0 visiontrack_video
 
-# Start Streamlit 5-section operator dashboard
+# Optional: Start Streamlit 5-section operator dashboard
 .\.venv\Scripts\streamlit run dashboard.py
 ```
 
@@ -196,14 +200,19 @@ docker compose up --build
 | :--- | :--- | :--- |
 | `GET` | `/` | Service metadata and docs/health URLs |
 | `GET` | `/health` | System status (`healthy` / `degraded`), device, `model_loaded`, uptime |
-| `POST` | `/detect/image` | Upload JPEG/PNG $\to$ JSON detections, class counts, latency *(v1)* |
+| `GET` | `/samples/bus` | Serves bundled sample image (`data/samples/bus.jpg`) for UI previews |
+| `POST` | `/detect/image` | Upload JPEG/PNG $\to$ JSON detections, class counts, optional base64 preview *(v1)* |
 | `POST` | `/track/video` | Synchronous short-clip tracking & directional counts *(v1)* |
 | `POST` | `/jobs/video` | Upload video for async RQ queue processing $\to$ `202 Accepted` (`job_id`) |
 | `GET` | `/jobs/{job_id}` | Current job status, progress `[0.0, 1.0]`, timestamps |
 | `GET` | `/jobs/{job_id}/results` | Final counts, multi-line/density/time-window/event analytics, output paths |
+| `GET` | `/jobs/{job_id}/media/stream` | Browser-compatible MJPEG stream of the annotated tracking video |
+| `GET` | `/jobs/{job_id}/media/video` | Download completed annotated `.mp4` video |
+| `GET` | `/jobs/{job_id}/media/heatmap` | Download/view generated spatial density heatmap `.png` |
 | `DELETE` | `/jobs/{job_id}` | Cooperatively cancel a queued or running job |
 | `GET` | `/analytics/summary` | Global aggregated job and directional vehicle totals |
 | `GET` | `/analytics/trends` | Recent completed jobs ordered newest-first (`?limit=20`) |
+| `GET` | `/analytics/benchmarks` | Serves PyTorch vs ONNX deployment benchmarks & KITTI eval JSONs |
 | `WS` | `/ws/jobs/{job_id}` | Live JSON progress stream from Redis Pub/Sub until terminal state |
 
 *Backend & Model Configuration*:
@@ -222,19 +231,28 @@ docker compose up --build
 
 ## 5. Benchmarks & Verification
 
-### PyTorch vs ONNX Runtime CPU Benchmark ([deployment_benchmark.json](outputs/deployment_benchmark.json))
+### Custom 5-Class KITTI Model Evaluation ([kitti_eval_comparison.md](outputs/kitti_eval_comparison.md))
 
-Measured on local CPU (`13th Gen Intel Core i5-1334U`, `640x640`, `data/samples/bus.jpg`, `3` warmup runs, `15` timed runs, `CPUExecutionProvider`):
+Evaluated on the **749 held-out KITTI test images** (`Tesla T4 GPU`, `imgsz=640`, `50` training epochs):
 
-| Backend | Weights | Size | Mean Latency | P95 Latency | FPS | Process RSS |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **PyTorch (`YOLODetector`)** | `models/yolo26n.pt` | `5.29 MB` | `522.91 ms` | `646.10 ms` | `1.91` | `605.22 MB` |
-| **ONNX Runtime (`ONNXDetector`)** | `models/yolo26n.onnx` | `9.43 MB` | **`216.97 ms`** | **`271.67 ms`** | **`4.61`** | `692.80 MB` *(cumulative)* |
+| Metric | Pretrained Baseline (`yolo26n.pt` COCO-mapped) | Fine-Tuned Custom (`models/best.pt`) | Delta |
+| :--- | :---: | :---: | :---: |
+| **mAP@50** | `0.2753` | **`0.8706`** | **`+0.5953`** |
+| **mAP@50:95** | `0.1420` | **`0.5988`** | **`+0.4568`** |
+| **Precision** | `0.3562` | **`0.9047`** | **`+0.5485`** |
+| **Recall** | `0.3326` | **`0.7998`** | **`+0.4672`** |
+| **Model Size** | `5.29 MB` | `5.17 MB` | `-0.12 MB` |
 
-* **Speedup**: **`2.41x` faster** mean CPU inference (`522.91 ms` $\to$ `216.97 ms`).
-* **Prediction Parity**: `5 / 5` detections matched (`match_rate = 1.0`, `mean_iou = 0.9826`, `max_conf_diff = 0.0996`).
+**Per-Class AP@50**: `car: 0.9442` (`+0.2202`) · `truck: 0.9429` (`+0.8315`) · `bus: 0.9074` (`+0.8314`) · `cyclist: 0.8194` (`+0.8161`) · `pedestrian: 0.7393` (`+0.2775`).
 
-### Automated Test Suite (**65 / 65 Passing**)
+### PyTorch vs ONNX Runtime Benchmarks
+
+* **Local CPU (`13th Gen Intel Core i5-1334U`, `yolo26n.pt` $\to$ `yolo26n.onnx`, [deployment_benchmark.json](outputs/deployment_benchmark.json))**:
+  * PyTorch: `522.91 ms` mean (`P95 646.10 ms`, `1.91 FPS`) $\to$ **ONNX Runtime: `216.97 ms` mean (`P95 271.67 ms`, `4.61 FPS`)** (**`2.41x` CPU speedup**, `5/5` parity match, `mean_iou = 0.9826`).
+* **Kaggle Tesla T4 GPU (`best.pt` $\to$ `best.onnx` `[1, 9, 8400]`, [kitti_deployment_benchmark.json](outputs/kitti_deployment_benchmark.json))**:
+  * PyTorch: `24.67 ms` (`P95 32.24 ms`, `40.54 FPS`) $\to$ **ONNX Runtime: `18.11 ms` (`P95 18.41 ms`, `55.22 FPS`)** (**`1.362x` GPU speedup**, `2/2` parity match, `mean_iou = 0.8779`).
+
+### Automated Test Suite (**66 / 66 Passing**)
 
 ```powershell
 .\.venv\Scripts\pytest -v
@@ -255,5 +273,5 @@ Measured on local CPU (`13th Gen Intel Core i5-1334U`, `640x640`, `data/samples/
 | `tests/test_dashboard.py` | Dashboard REST client, CSV export serialization, `dashboard.py` compile check |
 
 ### Pending External Verification
-* **Custom 5-Class KITTI GPU Training**: Run [notebooks/kitti_traffic_training_colab.ipynb](notebooks/kitti_traffic_training_colab.ipynb) on Google Colab GPU to produce fine-tuned `weights/best.pt` and pretrained vs fine-tuned `kitti_eval_comparison.json`.
+* **Custom 5-Class KITTI GPU Training**: Run [notebooks/kitti_traffic_training_kaggle.ipynb](notebooks/kitti_traffic_training_kaggle.ipynb) or [notebooks/kitti_traffic_training_colab.ipynb](notebooks/kitti_traffic_training_colab.ipynb) on GPU to produce fine-tuned `weights/best.pt` and pretrained vs fine-tuned `kitti_eval_comparison.json`.
 * **Live Multi-Container Compose Verification**: Run `docker compose up --build` in Docker Desktop to verify end-to-end Postgres + Redis + RQ worker container networking.

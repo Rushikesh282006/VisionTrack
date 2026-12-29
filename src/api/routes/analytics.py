@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from src.api.schemas import AnalyticsSummaryResponse, AnalyticsTrendsResponse
+from src.dashboard_helpers import load_json_artifact
 from src.database.connection import get_db
 from src.database.repositories import JobRepository
 
@@ -21,6 +22,7 @@ def analytics_summary(db: Session = Depends(get_db)):
     data = repo.get_analytics_summary()
     return AnalyticsSummaryResponse(**data)
 
+
 @router.get("/trends", response_model=AnalyticsTrendsResponse)
 def analytics_trends(
     limit: int = Query(20, ge=1, le=100, description="Max recent completed jobs to return"),
@@ -30,3 +32,13 @@ def analytics_trends(
     repo = JobRepository(db)
     rows = repo.get_analytics_trends(limit=limit)
     return AnalyticsTrendsResponse(items=rows)
+
+
+@router.get("/benchmarks")
+def analytics_benchmarks():
+    """Returns measured ONNX/PyTorch deployment benchmarks and KITTI evaluation JSON artifacts."""
+    return {
+        "deployment_benchmark": load_json_artifact("outputs/deployment_benchmark.json"),
+        "kitti_eval_comparison": load_json_artifact("outputs/kitti_eval_comparison.json"),
+        "kitti_deployment_benchmark": load_json_artifact("outputs/kitti_deployment_benchmark.json"),
+    }

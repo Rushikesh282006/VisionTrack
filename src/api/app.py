@@ -4,6 +4,7 @@ VisionTrack - REST API Application
 Production FastAPI web service for vehicle detection, tracking, and traffic analytics.
 """
 
+import base64
 import os
 import time
 import tempfile
@@ -15,6 +16,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from src.detection import YOLODetector
 from src.tracking.tracker import SimpleTracker
@@ -132,6 +134,7 @@ def health_check():
 async def detect_image(
     file: UploadFile = File(..., description="JPEG or PNG image file"),
     conf_threshold: float = Form(0.25, description="Confidence score threshold"),
+    include_image: bool = Form(False, description="Include base64-encoded annotated JPEG preview"),
 ):
     """
     Performs vehicle detection on an uploaded image and returns structured JSON predictions.
@@ -146,7 +149,9 @@ async def detect_image(
     if img is None:
         raise HTTPException(status_code=400, detail="Uploaded file is not a valid or readable image.")
 
-    result = app.state.detector.predict(img, imgsz=640, conf_threshold=conf_threshold, return_annotated=False)
+    result = app.state.detector.predict(
+        img, imgsz=640, conf_threshold=conf_threshold, return_annotated=include_image
+    )
 
     items = []
     for d in result.detections:
@@ -161,13 +166,29 @@ async def detect_image(
             )
         )
 
+    annotated_b64: Optional[str] = None
+    if include_image and result.annotated_image is not None:
+        ok, buf = cv2.imencode(".jpg", result.annotated_image)
+        if ok:
+            annotated_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+
     return DetectionResponse(
         success=True,
         total_detections=len(items),
         class_counts=result.count_by_class(),
         inference_time_ms=round(result.inference_time_ms, 2),
         detections=items,
+        annotated_image_b64=annotated_b64,
     )
+
+
+@app.get("/samples/bus", tags=["General"])
+def get_sample_bus_image():
+    """Serves the bundled sample traffic image for instant UI testing."""
+    sample = Path("data/samples/bus.jpg").resolve()
+    if not sample.exists():
+        raise HTTPException(status_code=404, detail="Sample image not found.")
+    return FileResponse(path=str(sample), media_type="image/jpeg")
 
 
 @app.post("/track/video", response_model=VideoTrackResponse, tags=["Inference"])

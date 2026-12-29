@@ -32,6 +32,7 @@ class DetectionResponse(BaseModel):
     class_counts: dict[str, int]
     inference_time_ms: float
     detections: list[DetectionItem]
+    annotated_image_b64: Optional[str] = None
 
 
 class HealthResponse(BaseModel):

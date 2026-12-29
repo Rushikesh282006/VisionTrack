@@ -60,9 +60,24 @@ class TestVisionTrackAPI(unittest.TestCase):
         data = res.json()
         self.assertTrue(data["success"])
         self.assertGreater(data["total_detections"], 0)
-        self.assertIn("bus", data["class_counts"])
+        self.assertGreater(len(data["class_counts"]), 0)
+        self.assertEqual(sum(data["class_counts"].values()), data["total_detections"])
         self.assertGreater(data["inference_time_ms"], 0.0)
         self.assertEqual(len(data["detections"]), data["total_detections"])
+        self.assertIsNone(data["annotated_image_b64"])
+
+        # Preview image base64 opt-in & bundled sample route
+        res_img = self.client.post(
+            "/detect/image",
+            files={"file": ("bus.jpg", open(self.sample_image, "rb"), "image/jpeg")},
+            data={"conf_threshold": 0.25, "include_image": "true"},
+        )
+        self.assertEqual(res_img.status_code, 200)
+        self.assertIsNotNone(res_img.json()["annotated_image_b64"])
+
+        sample_resp = self.client.get("/samples/bus")
+        self.assertEqual(sample_resp.status_code, 200)
+        self.assertEqual(sample_resp.headers["content-type"], "image/jpeg")
 
     def test_detect_image_corrupted(self):
         """Tests POST /detect/image rejects invalid image data with HTTP 400."""

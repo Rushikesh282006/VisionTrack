@@ -1,0 +1,215 @@
+{
+  "baseline": {
+    "model_name": "yolo26n_pretrained_coco_mapped",
+    "model_path": "yolo26n.pt",
+    "dataset_split": "test",
+    "precision": 0.3562,
+    "recall": 0.3326,
+    "map50": 0.2753,
+    "map50_95": 0.142,
+    "per_class_ap50": {
+      "car": 0.724,
+      "truck": 0.1114,
+      "bus": 0.076,
+      "pedestrian": 0.4618,
+      "cyclist": 0.0033
+    },
+    "per_class_ap50_95": {
+      "car": 0.3979,
+      "truck": 0.0665,
+      "bus": 0.0369,
+      "pedestrian": 0.2077,
+      "cyclist": 0.0011
+    },
+    "confusion_matrix": [
+      [
+        2038,
+        2,
+        1,
+        1,
+        0,
+        516
+      ],
+      [
+        57,
+        19,
+        0,
+        0,
+        0,
+        51
+      ],
+      [
+        10,
+        11,
+        8,
+        0,
+        0,
+        10
+      ],
+      [
+        0,
+        0,
+        0,
+        252,
+        44,
+        169
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        3,
+        86
+      ],
+      [
+        935,
+        61,
+        34,
+        236,
+        129,
+        0
+      ]
+    ],
+    "confusion_labels": [
+      "car",
+      "truck",
+      "bus",
+      "pedestrian",
+      "cyclist",
+      "background"
+    ],
+    "model_size_mb": 5.29,
+    "latency_mean_ms": 16.6,
+    "latency_p95_ms": 17.0,
+    "throughput_fps": 60.24,
+    "final_losses": {}
+  },
+  "finetuned": {
+    "model_name": "yolo26n_kitti_finetuned",
+    "model_path": "/tmp/VisionTrack/runs/detect/runs/train/kitti_yolo26n/weights/best.pt",
+    "dataset_split": "test",
+    "precision": 0.9047,
+    "recall": 0.7998,
+    "map50": 0.8706,
+    "map50_95": 0.5988,
+    "per_class_ap50": {
+      "car": 0.9442,
+      "truck": 0.9429,
+      "bus": 0.9074,
+      "pedestrian": 0.7393,
+      "cyclist": 0.8194
+    },
+    "per_class_ap50_95": {
+      "car": 0.7075,
+      "truck": 0.7112,
+      "bus": 0.6721,
+      "pedestrian": 0.3976,
+      "cyclist": 0.5054
+    },
+    "confusion_matrix": [
+      [
+        2982,
+        4,
+        0,
+        3,
+        2,
+        12011
+      ],
+      [
+        2,
+        88,
+        0,
+        0,
+        0,
+        813
+      ],
+      [
+        0,
+        0,
+        41,
+        0,
+        0,
+        359
+      ],
+      [
+        4,
+        0,
+        0,
+        415,
+        10,
+        4140
+      ],
+      [
+        4,
+        0,
+        0,
+        11,
+        154,
+        2848
+      ],
+      [
+        48,
+        1,
+        2,
+        60,
+        10,
+        0
+      ]
+    ],
+    "confusion_labels": [
+      "car",
+      "truck",
+      "bus",
+      "pedestrian",
+      "cyclist",
+      "background"
+    ],
+    "model_size_mb": 5.17,
+    "latency_mean_ms": 17.21,
+    "latency_p95_ms": 18.48,
+    "throughput_fps": 58.11,
+    "final_losses": {
+      "train/box_loss": 1.09607,
+      "train/cls_loss": 0.62281,
+      "train/l1_loss": 0.00311,
+      "val/box_loss": 1.05984,
+      "val/cls_loss": 0.61186,
+      "val/l1_loss": 0.00584
+    }
+  },
+  "deltas": {
+    "precision_delta": 0.5485,
+    "recall_delta": 0.4672,
+    "map50_delta": 0.5953,
+    "map50_95_delta": 0.4568,
+    "latency_mean_ms_delta": 0.61
+  },
+  "per_class_comparison": {
+    "bus": {
+      "baseline_ap50": 0.076,
+      "finetuned_ap50": 0.9074,
+      "ap50_delta": 0.8314
+    },
+    "car": {
+      "baseline_ap50": 0.724,
+      "finetuned_ap50": 0.9442,
+      "ap50_delta": 0.2202
+    },
+    "cyclist": {
+      "baseline_ap50": 0.0033,
+      "finetuned_ap50": 0.8194,
+      "ap50_delta": 0.8161
+    },
+    "pedestrian": {
+      "baseline_ap50": 0.4618,
+      "finetuned_ap50": 0.7393,
+      "ap50_delta": 0.2775
+    },
+    "truck": {
+      "baseline_ap50": 0.1114,
+      "finetuned_ap50": 0.9429,
+      "ap50_delta": 0.8315
+    }
+  }
+}

@@ -229,6 +229,23 @@ class TestPhase4JobsAndAnalyticsAPI(unittest.TestCase):
         self.assertEqual(payload["frames_processed"], 8)
         self.assertGreaterEqual(payload["total_count"], 1)
 
+        # Media & benchmark routes added for React frontend
+        video_dl = self.client.get(f"/jobs/{job_id}/media/video")
+        self.assertEqual(video_dl.status_code, 200)
+        self.assertEqual(video_dl.headers["content-type"], "video/mp4")
+
+        heatmap_dl = self.client.get(f"/jobs/{job_id}/media/heatmap")
+        self.assertEqual(heatmap_dl.status_code, 200)
+        self.assertEqual(heatmap_dl.headers["content-type"], "image/png")
+
+        stream_resp = self.client.get(f"/jobs/{job_id}/media/stream")
+        self.assertEqual(stream_resp.status_code, 200)
+        self.assertIn("multipart/x-mixed-replace", stream_resp.headers["content-type"])
+
+        bench_resp = self.client.get("/analytics/benchmarks")
+        self.assertEqual(bench_resp.status_code, 200)
+        self.assertIn("deployment_benchmark", bench_resp.json())
+
         # Analytics summary & trends
         summary_resp = self.client.get("/analytics/summary")
         self.assertEqual(summary_resp.status_code, 200, summary_resp.text)

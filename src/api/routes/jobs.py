@@ -4,9 +4,13 @@ VisionTrack - Asynchronous Video Job Routes (Phase 4)
 Thin HTTP controller layer delegating persistence and RQ scheduling to `JobManager`.
 """
 
-from typing import Optional
+from pathlib import Path
+import time
+from typing import Iterator, Optional
 
+import cv2
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.api.schemas import JobResultResponse, JobStatusResponse
@@ -123,4 +127,86 @@ def cancel_video_job(
     if job is None:
         raise HTTPException(404, detail="Job not found")
     return _to_status_response(job)
-    
+
+
+def _resolve_completed_media_path(
+    job: Optional[VideoJob], raw_path: Optional[str], label: str
+) -> Path:
+    """Validates job completion and enforces output files stay inside `outputs/jobs`."""
+    if job is None:
+        raise HTTPException(404, detail="Job not found")
+    if job.status != JobStatus.COMPLETED.value:
+        raise HTTPException(409, detail=f"Job is not completed (current status: {job.status})")
+    if not raw_path:
+        raise HTTPException(404, detail=f"{label} artifact not recorded for this job.")
+
+    resolved = Path(raw_path).resolve()
+    allowed_root = Path("outputs/jobs").resolve()
+    if not str(resolved).startswith(str(allowed_root)) or not resolved.exists():
+        raise HTTPException(404, detail=f"{label} file not found.")
+    return resolved
+
+
+@router.get("/{job_id}/media/video")
+def download_job_video(
+    job_id: str,
+    manager: JobManager = Depends(get_job_manager),
+):
+    """Serves the completed annotated MP4 video over HTTP."""
+    job = manager.get_job(job_id)
+    video_path = _resolve_completed_media_path(job, job.output_path if job else None, "Annotated video")
+    return FileResponse(
+        path=str(video_path),
+        media_type="video/mp4",
+        filename=f"{Path(job.filename).stem}_annotated.mp4",
+    )
+
+
+@router.get("/{job_id}/media/heatmap")
+def get_job_heatmap(
+    job_id: str,
+    manager: JobManager = Depends(get_job_manager),
+):
+    """Serves the generated spatial traffic density heatmap PNG over HTTP."""
+    job = manager.get_job(job_id)
+    heatmap_raw = (job.analytics_summary or {}).get("heatmap_path") if job else None
+    heatmap_path = _resolve_completed_media_path(job, heatmap_raw, "Density heatmap")
+    return FileResponse(path=str(heatmap_path), media_type="image/png")
+
+
+def _iter_mjpeg_frames(video_path: Path) -> Iterator[bytes]:
+    """Yields multipart JPEG frames so any browser plays `mp4v` outputs natively."""
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 15.0)
+    frame_delay = min(0.1, 1.0 / max(fps, 1.0))
+    try:
+        while cap.isOpened():
+            ok, frame = cap.read()
+            if not ok:
+                break
+            encoded_ok, buf = cv2.imencode(".jpg", frame)
+            if not encoded_ok:
+                continue
+            yield (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n\r\n" + buf.tobytes() + b"\r\n"
+            )
+            time.sleep(frame_delay)
+    finally:
+        cap.release()
+
+
+@router.get("/{job_id}/media/stream")
+def stream_job_video(
+    job_id: str,
+    manager: JobManager = Depends(get_job_manager),
+):
+    """Streams the annotated MP4 video as browser-compatible MJPEG frames."""
+    job = manager.get_job(job_id)
+    video_path = _resolve_completed_media_path(job, job.output_path if job else None, "Annotated video")
+    return StreamingResponse(
+        _iter_mjpeg_frames(video_path),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+    )

@@ -231,3 +231,25 @@
 1. Run `notebooks/kitti_traffic_training_colab.ipynb` in Google Colab GPU for custom 5-class `best.pt` & comparison report.
 2. Run `docker compose up --build` in Docker Desktop to verify live 5-container networking (`postgres`, `redis`, `api`, `worker`, `dashboard`).
 3. Record demonstration video and create GitHub `visiontrack-v2.0.0` release tag.
+
+
+---
+
+## Kaggle T4 GPU Training & React Frontend Upgrade (2026-12-29)
+
+### Completed
+- **Custom 5-Class KITTI Model Training (50 Epochs on Kaggle Tesla T4 GPU)**:
+  - Trained `yolo26n.pt` across 5,984 KITTI images (`epochs=50`, `batch=16`, `patience=10`) with per-epoch checkpointing and disconnect auto-resume (`notebooks/kitti_traffic_training_kaggle.ipynb`).
+  - **Held-Out 749-Image Test Split (`outputs/kitti_eval_comparison.json` / `.md`)**:
+    - `mAP@50`: `0.2753` -> **`0.8706`** (`+0.5953`)
+    - `mAP@50:95`: `0.1420` -> **`0.5988`** (`+0.4568`)
+    - `Precision`: `0.3562` -> **`0.9047`** (`+0.5485`)
+    - `Recall`: `0.3326` -> **`0.7998`** (`+0.4672`)
+    - Per-Class AP@50: `car=0.9442`, `truck=0.9429`, `bus=0.9074`, `cyclist=0.8194`, `pedestrian=0.7393`.
+  - **Custom `best.pt` -> `best.onnx` Benchmark (`outputs/kitti_deployment_benchmark.json`)**:
+    - Parity: `2/2` matched (`match_rate=1.0`, `mean_iou=0.8779`, `max_conf_diff=0.0244`).
+    - Tesla T4 GPU (`CUDAExecutionProvider`): `24.67 ms` (`40.54 FPS`) PyTorch -> **`18.11 ms` (`55.22 FPS`, `1.362x` speedup)** ONNX Runtime.
+- **React Control-Room UI (`frontend/`) & FastAPI Media/Benchmark Extensions**:
+  - Added `/jobs/{id}/media/video`, `/jobs/{id}/media/heatmap`, `/jobs/{id}/media/stream` (browser-universal MJPEG), `/analytics/benchmarks`, `/samples/bus`, and optional `include_image` base64 preview on `POST /detect/image`.
+  - Built Vite + React + Tailwind + Recharts UI (`frontend/`) with Overview, Video Monitoring (live `WS /ws/jobs/{id}` + Image Lab), Traffic Analytics, Historical Reports (CSV export), and Model Performance charts.
+  - Added `frontend` service (`:3000`) to `docker-compose.yml` and Node build job to `.github/workflows/ci.yml`.

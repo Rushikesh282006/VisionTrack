@@ -118,5 +118,18 @@ services:
       api:
         condition: service_healthy
 
+  # Service 6: Modern React Control-Room UI (Vite + Tailwind + Recharts)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: visiontrack_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres_data:
