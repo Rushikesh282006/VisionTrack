@@ -12,6 +12,7 @@ def kitti_bbox_to_yolo(
     bbox: tuple[float, float, float, float],
     img_width: int,
     img_height: int,
+    min_box_px: float = 2.0,
 ) -> Optional[tuple[float, float, float, float]]:
     """
     Converts KITTI pixel bounding box to normalized YOLO format.
@@ -20,6 +21,7 @@ def kitti_bbox_to_yolo(
         bbox: (xmin, ymin, xmax, ymax) in pixel coordinates.
         img_width: Physical width of the image in pixels.
         img_height: Physical height of the image in pixels.
+        min_box_px: Minimum clamped width/height in pixels to discard degenerate boxes.
 
     Returns:
         (x_center, y_center, width, height) normalized to [0.0, 1.0], or None if invalid.
@@ -38,6 +40,10 @@ def kitti_bbox_to_yolo(
 
     width = x_max - x_min
     height = y_max - y_min
+
+    # Reject degenerate sliver boxes created by boundary clamping
+    if width < min_box_px or height < min_box_px:
+        return None
 
     x_center = x_min + width / 2.0
     y_center = y_min + height / 2.0

@@ -14,7 +14,7 @@ from typing import Optional
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi import Depends, FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -24,6 +24,13 @@ from src.tracking.counter import VehicleCounter
 from src.pipeline import VideoPipeline
 from src.utils import get_device, setup_logger
 from src.api.routes import analytics_router, jobs_router, websocket_router
+from src.api.security import (
+    get_cors_allowed_origins,
+    get_max_image_upload_bytes,
+    get_max_video_upload_bytes,
+    read_upload_bytes_limited,
+    require_api_key,
+)
 from src.api.schemas import (
     DetectionResponse,
     DetectionItem,
@@ -90,11 +97,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Enable CORS for frontend clients (Streamlit, React, mobile apps)
+# Enable environment-configured CORS for frontend clients (avoid wildcard + credentials)
+cors_origins = get_cors_allowed_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials="*" not in cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -130,7 +138,12 @@ def health_check():
     )
 
 
-@app.post("/detect/image", response_model=DetectionResponse, tags=["Inference"])
+@app.post(
+    "/detect/image",
+    response_model=DetectionResponse,
+    tags=["Inference"],
+    dependencies=[Depends(require_api_key)],
+)
 async def detect_image(
     file: UploadFile = File(..., description="JPEG or PNG image file"),
     conf_threshold: float = Form(0.25, description="Confidence score threshold"),
@@ -142,7 +155,9 @@ async def detect_image(
     if not getattr(app.state, "model_loaded", False) or app.state.detector is None:
         raise HTTPException(status_code=503, detail="YOLO detector model is not initialized.")
 
-    contents = await file.read()
+    contents = await read_upload_bytes_limited(
+        file, max_bytes=get_max_image_upload_bytes(), label="image"
+    )
     nparr = np.frombuffer(contents, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
@@ -191,7 +206,12 @@ def get_sample_bus_image():
     return FileResponse(path=str(sample), media_type="image/jpeg")
 
 
-@app.post("/track/video", response_model=VideoTrackResponse, tags=["Inference"])
+@app.post(
+    "/track/video",
+    response_model=VideoTrackResponse,
+    tags=["Inference"],
+    dependencies=[Depends(require_api_key)],
+)
 async def track_video(
     file: UploadFile = File(..., description="MP4, AVI, or MOV video file"),
     tripwire_ratio: float = Form(0.55, description="Tripwire Y-position ratio from top (0.0 to 1.0)"),
@@ -203,14 +223,20 @@ async def track_video(
     if not getattr(app.state, "model_loaded", False) or app.state.detector is None:
         raise HTTPException(status_code=503, detail="YOLO detector model is not initialized.")
 
-    # Save uploaded bytes to a temporary video file
+    content = await read_upload_bytes_limited(
+        file, max_bytes=get_max_video_upload_bytes(), label="video"
+    )
+    if not content:
+        raise HTTPException(status_code=400, detail="Uploaded video file is empty.")
+
+    # Save uploaded bytes and allocate output path safely (avoid deprecated tempfile.mktemp)
     suffix = Path(file.filename or "video.mp4").suffix or ".mp4"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_in:
-        content = await file.read()
         tmp_in.write(content)
         tmp_in_path = tmp_in.name
 
-    tmp_out_path = tempfile.mktemp(suffix=".mp4")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as tmp_out:
+        tmp_out_path = tmp_out.name
 
     try:
         cap = cv2.VideoCapture(tmp_in_path)

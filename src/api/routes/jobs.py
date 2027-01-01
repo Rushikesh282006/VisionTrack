@@ -14,20 +14,33 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.api.schemas import JobResultResponse, JobStatusResponse
+from src.api.security import (
+    get_max_video_upload_bytes,
+    read_upload_bytes_limited,
+    require_api_key,
+)
 from src.database.connection import get_db
 from src.database.models import JobStatus, VideoJob
-from src.workers.job_manager import JobManager
+from src.utils import setup_logger
+from src.workers.job_manager import JobManager, QueueUnavailableError
 from src.workers.queue import get_redis_connection, get_video_queue
 
-router = APIRouter(prefix="/jobs", tags=["Async Video Jobs"])
+logger = setup_logger("JobsAPI")
+router = APIRouter(
+    prefix="/jobs",
+    tags=["Async Video Jobs"],
+    dependencies=[Depends(require_api_key)],
+)
 
 
 def get_job_manager(db: Session = Depends(get_db)) -> JobManager:
     """FastAPI dependency constructing `JobManager` with DB session & Redis/RQ handles."""
     try:
         redis_conn = get_redis_connection()
+        redis_conn.ping()
         queue = get_video_queue(connection=redis_conn)
-    except Exception:
+    except Exception as exc:
+        logger.warning(f"Redis/RQ unavailable: {exc}")
         redis_conn = None
         queue = None
     return JobManager(db=db, queue=queue, redis_conn=redis_conn)
@@ -62,10 +75,12 @@ async def submit_video_job(
     manager: JobManager = Depends(get_job_manager),
 ):
     """Submits a video for asynchronous background processing via Redis/RQ."""
-    content = await file.read()
+    content = await read_upload_bytes_limited(
+        file, max_bytes=get_max_video_upload_bytes(), label="video"
+    )
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    
+
     try:
         job = manager.submit_video_job(
             content=content,
@@ -77,6 +92,8 @@ async def submit_video_job(
         return _to_status_response(job)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    except QueueUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
 
 
 @router.get("/{job_id}", response_model=JobStatusResponse)
@@ -142,7 +159,7 @@ def _resolve_completed_media_path(
 
     resolved = Path(raw_path).resolve()
     allowed_root = Path("outputs/jobs").resolve()
-    if not str(resolved).startswith(str(allowed_root)) or not resolved.exists():
+    if not resolved.is_relative_to(allowed_root) or not resolved.exists():
         raise HTTPException(404, detail=f"{label} file not found.")
     return resolved
 

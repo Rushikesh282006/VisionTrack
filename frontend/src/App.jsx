@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { api } from "./api";
-import HistoricalReportsPage from "./components/HistoricalReportsPage";
-import ModelPerformancePage from "./components/ModelPerformancePage";
-import OverviewPage from "./components/OverviewPage";
 import Sidebar from "./components/Sidebar";
-import TrafficAnalyticsPage from "./components/TrafficAnalyticsPage";
-import VideoMonitoringPage from "./components/VideoMonitoringPage";
+
+const OverviewPage = lazy(() => import("./components/OverviewPage"));
+const VideoMonitoringPage = lazy(() => import("./components/VideoMonitoringPage"));
+const TrafficAnalyticsPage = lazy(() => import("./components/TrafficAnalyticsPage"));
+const HistoricalReportsPage = lazy(() => import("./components/HistoricalReportsPage"));
+const ModelPerformancePage = lazy(() => import("./components/ModelPerformancePage"));
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("overview");
@@ -50,46 +51,54 @@ export default function App() {
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} health={health} />
 
       <main className="flex-1 p-6 lg:p-8 overflow-y-auto max-w-[1440px] mx-auto w-full">
-        {activeTab === "overview" && (
-          <OverviewPage
-            health={health}
-            summary={summary}
-            benchmarks={benchmarks}
-            trends={trends}
-            onSelectJob={handleInspectJob}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="flex items-center justify-center py-20 text-sm text-slate-400">
+              Loading module...
+            </div>
+          }
+        >
+          {activeTab === "overview" && (
+            <OverviewPage
+              health={health}
+              summary={summary}
+              benchmarks={benchmarks}
+              trends={trends}
+              onSelectJob={handleInspectJob}
+            />
+          )}
 
-        {activeTab === "monitoring" && (
-          <VideoMonitoringPage
-            onJobCompleted={handleJobCompleted}
-            onOpenAnalytics={(res) => {
-              setLatestResult(res);
-              setSelectedJobId(res.job_id);
-              setActiveTab("analytics");
-            }}
-          />
-        )}
+          {activeTab === "monitoring" && (
+            <VideoMonitoringPage
+              onJobCompleted={handleJobCompleted}
+              onOpenAnalytics={(res) => {
+                setLatestResult(res);
+                setSelectedJobId(res.job_id);
+                setActiveTab("analytics");
+              }}
+            />
+          )}
 
-        {activeTab === "analytics" && (
-          <TrafficAnalyticsPage
-            trends={trends}
-            selectedJobId={selectedJobId}
-            initialResult={latestResult}
-          />
-        )}
+          {activeTab === "analytics" && (
+            <TrafficAnalyticsPage
+              trends={trends}
+              selectedJobId={selectedJobId}
+              initialResult={latestResult}
+            />
+          )}
 
-        {activeTab === "history" && (
-          <HistoricalReportsPage
-            trends={trends}
-            onRefresh={loadDashboardData}
-            onSelectJob={handleInspectJob}
-          />
-        )}
+          {activeTab === "history" && (
+            <HistoricalReportsPage
+              trends={trends}
+              onRefresh={loadDashboardData}
+              onSelectJob={handleInspectJob}
+            />
+          )}
 
-        {activeTab === "performance" && (
-          <ModelPerformancePage benchmarks={benchmarks} />
-        )}
+          {activeTab === "performance" && (
+            <ModelPerformancePage benchmarks={benchmarks} />
+          )}
+        </Suspense>
       </main>
     </div>
   );

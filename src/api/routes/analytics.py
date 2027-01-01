@@ -8,11 +8,16 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from src.api.schemas import AnalyticsSummaryResponse, AnalyticsTrendsResponse
+from src.api.security import require_api_key
 from src.dashboard_helpers import load_json_artifact
 from src.database.connection import get_db
 from src.database.repositories import JobRepository
 
-router = APIRouter(prefix="/analytics", tags=["Traffic Analytics"])
+router = APIRouter(
+    prefix="/analytics",
+    tags=["Traffic Analytics"],
+    dependencies=[Depends(require_api_key)],
+)
 
 
 @router.get("/summary", response_model=AnalyticsSummaryResponse)

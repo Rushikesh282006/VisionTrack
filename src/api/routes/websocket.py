@@ -12,11 +12,14 @@ from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
 
+from src.api.security import verify_websocket_api_key
 from src.database.connection import get_db
 from src.database.models import JobStatus
 from src.database.repositories import JobRepository
+from src.utils import setup_logger
 from src.workers.queue import get_redis_url, progress_channel
 
+logger = setup_logger("WebSocketAPI")
 router = APIRouter(tags=["WebSockets"])
 TERMINAL_STATUSES = {
     JobStatus.COMPLETED.value,
@@ -33,6 +36,11 @@ async def job_progress_websocket(
 ):
     """Streams live JSON progress events for `job_id` until terminal state."""
     await websocket.accept()
+    if not verify_websocket_api_key(websocket):
+        await websocket.send_json({"error": "Invalid or missing API key."})
+        await websocket.close(code=4401)
+        return
+
     repo = JobRepository(db)
     job = repo.get_job(job_id)
 
@@ -86,20 +94,21 @@ async def job_progress_websocket(
     except WebSocketDisconnect:
         pass
     except Exception as exc:
+        logger.warning(f"WebSocket error for job {job_id}: {exc}")
         try:
             await websocket.send_json({"job_id": job_id, "status": "error", "detail": str(exc)})
             await websocket.close()
-        except Exception:
-            pass
+        except Exception as close_exc:
+            logger.debug(f"WebSocket close after error failed for job {job_id}: {close_exc}")
     finally:
         if pubsub is not None:
             try:
                 await pubsub.unsubscribe(progress_channel(job_id))
                 await pubsub.close()
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                logger.warning(f"Pub/Sub cleanup failed for job {job_id}: {cleanup_exc}")
         if redis_client is not None:
             try:
                 await redis_client.close()
-            except Exception:
-                pass
+            except Exception as cleanup_exc:
+                logger.warning(f"Redis client cleanup failed for job {job_id}: {cleanup_exc}")

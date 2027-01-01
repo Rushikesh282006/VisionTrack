@@ -272,6 +272,14 @@ Evaluated on the **749 held-out KITTI test images** (`Tesla T4 GPU`, `imgsz=640`
 | `tests/test_deployment.py` | ONNX export, `onnx.checker`, standalone `ONNXDetector`, parity & benchmarks |
 | `tests/test_dashboard.py` | Dashboard REST client, CSV export serialization, `dashboard.py` compile check |
 
-### Pending External Verification
-* **Custom 5-Class KITTI GPU Training**: Run [notebooks/kitti_traffic_training_kaggle.ipynb](notebooks/kitti_traffic_training_kaggle.ipynb) or [notebooks/kitti_traffic_training_colab.ipynb](notebooks/kitti_traffic_training_colab.ipynb) on GPU to produce fine-tuned `weights/best.pt` and pretrained vs fine-tuned `kitti_eval_comparison.json`.
-* **Live Multi-Container Compose Verification**: Run `docker compose up --build` in Docker Desktop to verify end-to-end Postgres + Redis + RQ worker container networking.
+### Security & Request Guard Configuration
+* `VISIONTRACK_API_KEY`: Optional API key enforced via `X-API-Key` header (or `?api_key=` for WebSockets) on mutating/compute/analytics endpoints when set.
+* `CORS_ALLOWED_ORIGINS`: Comma-separated explicit origins allowed by CORS (defaults to `http://localhost:5173,http://localhost:3000`).
+* `MAX_IMAGE_UPLOAD_MB` / `MAX_VIDEO_UPLOAD_MB`: Chunked upload limits returning `HTTP 413` when exceeded (defaults: `10` / `200`).
+
+### Known Limitations & Engineering Notes
+* **KITTI Split Leakage Caveat:** The published KITTI benchmark (`0.8706 mAP@50`) used a deterministic frame-level random split (`seed=42`). Because KITTI contains consecutive driving frames, sequence-level similarity can exist across splits. `src/dataset/split.py` now supports `group_key` for sequence-grouped splitting when sequence IDs are available.
+* **Class Imbalance & Domain Shift:** KITTI exhibits a `61.9x` class imbalance (`car`: `79.9%` vs. `bus`: `1.3%`). The fine-tuned dashcam detector excels on KITTI-like views (`bus AP@50: 0.9074`) but missed the close-up front bus on `data/samples/bus.jpg` (detected pedestrians only).
+* **ONNX Parity Sample Size:** Fine-tuned `best.onnx` parity on Tesla T4 was checked on 2 detections in 1 image (`outputs/kitti_deployment_benchmark.json`). Local `yolo26n.onnx` parity passed `5/5` (`mean_iou=0.9826`).
+* **Tracking Evaluation:** CLEAR MOT metrics (`src/evaluation/tracking_metrics.py`) are currently verified on synthetic sequences rather than a real identity-annotated dataset (e.g., KITTI Tracking / MOT17).
+* **Live Multi-Container Compose Verification:** Host ports are parameterized in `docker-compose.yml` (`5433` / `6380` / `8001`); run `docker compose up --build` in Docker Desktop to verify end-to-end Postgres + Redis + RQ worker networking locally.

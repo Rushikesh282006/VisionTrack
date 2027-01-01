@@ -73,7 +73,7 @@ services:
       dockerfile: Dockerfile
     container_name: visiontrack_worker
     restart: unless-stopped
-    command: ["rq", "worker", "-u", "redis://redis:6379/0", "visiontrack_video"]
+    command: ["sh", "-c", "rq worker -u \"${REDIS_URL:-redis://redis:6379/0}\" visiontrack_video"]
     environment:
       - DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-visiontrack}:${POSTGRES_PASSWORD:-visiontrack}@postgres:5432/${POSTGRES_DB:-visiontrack}
       - REDIS_URL=redis://redis:6379/0
